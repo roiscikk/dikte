@@ -1,4 +1,4 @@
-# Local Release Builder & Publisher for Dikte (Nuitka + Inno Setup + gh CLI)
+# Fast Local Release Builder & Publisher for Dikte (PyInstaller + Inno Setup + gh CLI)
 # Usage: .\release_local.ps1
 
 $ErrorActionPreference = "Stop"
@@ -8,11 +8,11 @@ $Py = ".\.venv\Scripts\python.exe"
 $Version = (& $Py -c "import version; print(version.APP_VERSION)").Trim()
 $Tag = "v$Version"
 
-Write-Host "Building Dikte $Tag locally (Nuitka standalone -> Inno Setup)..." -ForegroundColor Cyan
+Write-Host "Building Dikte $Tag locally (PyInstaller -> Inno Setup)..." -ForegroundColor Cyan
 
-# 1. Fast Nuitka standalone build
-& $Py build_nuitka.py
-if ($LASTEXITCODE -ne 0) { throw "Nuitka build failed!" }
+# 1. Fast PyInstaller onedir build (~20s)
+& $Py build_pyinstaller.py
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed!" }
 
 # 2. Find Inno Setup ISCC.exe
 $Iscc = @(
@@ -31,6 +31,8 @@ if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed!" }
 
 $SetupExe = "dist\Dikte_Setup_v$Version.exe"
 if (-not (Test-Path $SetupExe)) { throw "Missing $SetupExe" }
+$SizeMB = [math]::Round((Get-Item $SetupExe).Length / 1MB, 1)
+Write-Host "Setup ready: $SetupExe ($SizeMB MB)" -ForegroundColor Green
 
 # 3. Publish / update GitHub Release directly via gh CLI
 Write-Host "Publishing GitHub Release $Tag..." -ForegroundColor Cyan
@@ -42,4 +44,4 @@ if ($LASTEXITCODE -eq 0) {
 }
 
 Write-Host ""
-Write-Host "DONE! Published $Tag with $SetupExe" -ForegroundColor Green
+Write-Host "DONE! Published $Tag -> https://github.com/roiscikk/dikte/releases/tag/$Tag" -ForegroundColor Green
