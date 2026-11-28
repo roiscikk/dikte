@@ -34,6 +34,18 @@ logging.basicConfig(
 log = logging.getLogger("dikte")
 
 
+def _install_crash_guards() -> None:
+    """Log unhandled exceptions cleanly instead of crashing silently."""
+    def _sys_hook(exc_type, exc_value, exc_tb):
+        log.error("Unhandled exception", exc_info=(exc_type, exc_value, exc_tb))
+
+    def _thread_hook(args):
+        log.error("Unhandled thread exception", exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = _sys_hook
+    threading.excepthook = _thread_hook
+
+
 def make_tray_icon(state: str = "idle") -> QIcon:
     """Create a crisp dynamic microphone icon for the Windows System Tray."""
     size = 64
@@ -489,6 +501,7 @@ class DictationController(QObject):
 
 
 def main():
+    _install_crash_guards()
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )

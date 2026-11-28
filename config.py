@@ -7,19 +7,26 @@ from typing import Any, Dict, List
 
 
 def _resolve_app_dir() -> Path:
-    """Keep config.json next to Dikte.exe when compiled with Nuitka, or in repo folder in dev."""
-    if getattr(sys, "frozen", False) or ("__compiled__" in globals()) or Path(sys.executable).name.lower() == "dikte.exe":
-        exe_dir = Path(sys.executable).resolve().parent
-        # If running from read-only Program Files, fall back to %APPDATA%\Dikte
-        try:
-            test_file = exe_dir / ".dikte_write_test"
-            test_file.touch()
-            test_file.unlink()
-            return exe_dir
-        except Exception:
-            appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "Dikte"
-            appdata.mkdir(parents=True, exist_ok=True)
-            return appdata
+    """When running as a compiled .exe, ALWAYS store config.json & logs in %APPDATA%\\Dikte
+    so updates, reinstalls, or moving the exe NEVER wipe the user's API keys or settings."""
+    is_exe = (
+        getattr(sys, "frozen", False)
+        or ("__compiled__" in globals())
+        or (Path(sys.executable).name.lower().startswith("dikte") and Path(sys.executable).suffix.lower() == ".exe")
+    )
+    if is_exe:
+        appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "Dikte"
+        appdata.mkdir(parents=True, exist_ok=True)
+        # One-time migration if user had an older config.json sitting next to Dikte.exe
+        target_cfg = appdata / "config.json"
+        if not target_cfg.exists():
+            legacy_cfg = Path(sys.executable).resolve().parent / "config.json"
+            if legacy_cfg.exists():
+                try:
+                    target_cfg.write_bytes(legacy_cfg.read_bytes())
+                except Exception:
+                    pass
+        return appdata
     return Path(__file__).resolve().parent
 
 
@@ -186,5 +193,8 @@ def save_config(cfg: Dict[str, Any]) -> None:
         if k not in ("providers", "api_key", "model", "cleanup_model"):
             merged[k] = v
     merged["providers"] = _merge_providers(cfg.get("providers"))
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = CONFIG_PATH.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(merged, f, indent=2, ensure_ascii=False)
+    os.replace(tmp_path, CONFIG_PATH)
