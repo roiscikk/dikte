@@ -1,15 +1,12 @@
 name: Build Setup & Release Dikte (Nuitka + Inno Setup)
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.1.0)"
+        description: "Release tag (e.g. v1.1.4)"
         required: true
-        default: "v1.1.0"
+        default: "v1.1.4"
 
 permissions:
   contents: write
