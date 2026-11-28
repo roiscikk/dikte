@@ -63,6 +63,8 @@ def _common_flags(ico: Path):
         "-m",
         "nuitka",
         f"--jobs={jobs}",
+        "--lto=no",
+        "--include-windows-runtime-dlls=no",
         "--windows-console-mode=disable",
         "--enable-plugin=pyside6",
         f"--windows-icon-from-ico={ico}",
