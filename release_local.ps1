@@ -36,8 +36,12 @@ Write-Host "Setup ready: $SetupExe ($SizeMB MB)" -ForegroundColor Green
 
 # 3. Publish / update GitHub Release directly via gh CLI
 Write-Host "Publishing GitHub Release $Tag..." -ForegroundColor Cyan
-$existing = gh release view $Tag 2>$null
-if ($LASTEXITCODE -eq 0) {
+$ErrorActionPreference = "Continue"
+gh release view $Tag *> $null
+$exists = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = "Stop"
+
+if ($exists) {
     gh release upload $Tag $SetupExe --clobber
 } else {
     gh release create $Tag $SetupExe --title "Dikte $Tag" --generate-notes
