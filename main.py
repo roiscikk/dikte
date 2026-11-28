@@ -150,6 +150,10 @@ class DictationController(QObject):
         if self.cfg.get("auto_update", True):
             QTimer.singleShot(5000, self._check_updates_background)
 
+        # Friendly first-run setup: if no API key configured yet (fresh install), open Settings automatically
+        if pid != "local_whisper" and not get_active_api_keys(self.cfg):
+            QTimer.singleShot(900, self.open_settings)
+
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(make_tray_icon("idle"), self)
         self._update_tray_tooltip()

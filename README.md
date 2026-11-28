@@ -35,11 +35,11 @@ Runs silently in the system tray; tap **`AltGr`** to summon a sleek, non-focus-s
 
 ## 📦 Installation
 
-### ⚡ Quick Install (Standalone `.exe` — No Python Required)
-1. Download **`Dikte.exe`** from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest).
-2. Double-click `Dikte.exe` — it starts silently in the system tray with a notification.
-3. Click **`⚙` Settings** (from the floating bar or tray menu) to add your API key (e.g., [Groq Console](https://console.groq.com/keys)).
-4. Future releases are downloaded and installed automatically from GitHub Releases.
+### ⚡ Recommended: Windows Setup Installer (No Python Required)
+1. Download **`Dikte_Setup_vX.Y.Z.exe`** from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest). *(A zero-install **`Dikte_Portable_vX.Y.Z.exe`** is also available on the same page.)*
+2. Run the Setup wizard — installs cleanly without admin rights, adds a Start Menu shortcut, and optionally enables Windows Startup.
+3. On first launch, paste your API key (e.g., [Groq Console](https://console.groq.com/keys), Google Gemini, OpenRouter, or Custom) into **Settings → Sağlayıcı ve API**.
+4. Whenever a new release is published on GitHub, Dikte **automatically downloads and installs the update** in the background.
 
 ### 🛠️ Run from Source (Developers)
 
