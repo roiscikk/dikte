@@ -34,120 +34,120 @@ from version import APP_VERSION
 
 DARK_QSS = """
 QDialog {
-    background-color: #16181f;
-    color: #e8ecf5;
+    background-color: #1e1e1e;
+    color: #e5e5e5;
     font-family: "Segoe UI";
     font-size: 13px;
 }
 QTabWidget::pane {
-    border: 1px solid #2a2e3d;
-    border-radius: 10px;
-    background-color: #1c1f29;
-    padding: 8px;
+    border: 1px solid #333333;
+    border-radius: 6px;
+    background-color: #252525;
+    padding: 10px;
 }
 QTabBar::tab {
-    background-color: #16181f;
-    color: #98a2b8;
-    padding: 8px 14px;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    margin-right: 4px;
-    font-weight: 600;
+    background-color: #1e1e1e;
+    color: #9e9e9e;
+    padding: 7px 14px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 2px;
+    font-weight: 500;
 }
 QTabBar::tab:selected {
-    background-color: #1c1f29;
+    background-color: #252525;
     color: #ffffff;
-    border: 1px solid #2a2e3d;
+    border: 1px solid #333333;
     border-bottom: none;
 }
 QLabel {
-    color: #d6dceb;
+    color: #d4d4d4;
 }
 QLineEdit, QComboBox, QPlainTextEdit {
-    background-color: #12141b;
-    color: #f0f4fc;
-    border: 1px solid #2e3446;
-    border-radius: 7px;
-    padding: 7px 10px;
+    background-color: #191919;
+    color: #f0f0f0;
+    border: 1px solid #3a3a3a;
+    border-radius: 5px;
+    padding: 6px 9px;
 }
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
-    border: 1px solid #6366f1;
+    border: 1px solid #0078d4;
 }
 QComboBox::drop-down {
     border: none;
     width: 24px;
 }
 QComboBox QAbstractItemView {
-    background-color: #181b24;
-    color: #f0f4fc;
-    selection-background-color: #4f46e5;
-    border: 1px solid #2e3446;
+    background-color: #232323;
+    color: #f0f0f0;
+    selection-background-color: #0078d4;
+    border: 1px solid #3a3a3a;
 }
 QCheckBox {
     spacing: 8px;
-    color: #dfe4f2;
+    color: #dcdcdc;
     padding: 3px 0px;
 }
 QCheckBox::indicator {
-    width: 17px;
-    height: 17px;
-    border-radius: 4px;
-    border: 1px solid #3f465e;
-    background-color: #12141b;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    border: 1px solid #555555;
+    background-color: #191919;
 }
 QCheckBox::indicator:checked {
-    background-color: #6366f1;
-    border-color: #6366f1;
+    background-color: #0078d4;
+    border-color: #0078d4;
 }
 QPushButton {
-    background-color: #272b3a;
-    color: #edf1fa;
-    border: 1px solid #363c52;
-    border-radius: 7px;
-    padding: 7px 14px;
-    font-weight: 600;
+    background-color: #2f2f2f;
+    color: #eaeaea;
+    border: 1px solid #424242;
+    border-radius: 5px;
+    padding: 6px 13px;
+    font-weight: 500;
 }
 QPushButton:hover {
-    background-color: #32374a;
+    background-color: #3a3a3a;
 }
 QPushButton#primaryBtn {
-    background-color: #5b5ff0;
-    border: none;
+    background-color: #0078d4;
+    border: 1px solid #1084d8;
     color: #ffffff;
 }
 QPushButton#primaryBtn:hover {
-    background-color: #6c70ff;
+    background-color: #1484dc;
 }
 QPushButton#recordBtn {
-    background-color: #2b2440;
-    border: 1px solid #6d55c7;
-    color: #d7c7ff;
+    background-color: #2f2f2f;
+    border: 1px solid #555555;
+    color: #f0f0f0;
 }
 QPushButton#recordBtn:hover {
-    background-color: #382e54;
+    background-color: #3c3c3c;
 }
 QPushButton#dangerBtn {
-    background-color: #3a2027;
-    border: 1px solid #7f2f3f;
-    color: #fca5a5;
+    background-color: #382325;
+    border: 1px solid #6b3538;
+    color: #f2a6aa;
 }
 QPushButton#dangerBtn:hover {
-    background-color: #4f2832;
+    background-color: #492b2e;
 }
 QListWidget {
-    background-color: #12141b;
-    border: 1px solid #2a2e3d;
-    border-radius: 8px;
+    background-color: #191919;
+    border: 1px solid #333333;
+    border-radius: 5px;
     padding: 4px;
-    color: #e6ebf5;
+    color: #e5e5e5;
 }
 QListWidget::item {
-    padding: 7px 8px;
-    border-bottom: 1px solid #222634;
-    border-radius: 5px;
+    padding: 6px 8px;
+    border-bottom: 1px solid #282828;
+    border-radius: 3px;
 }
 QListWidget::item:selected {
-    background-color: #2c3147;
+    background-color: #333333;
 }
 """
 

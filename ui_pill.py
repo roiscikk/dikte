@@ -8,10 +8,8 @@ from PySide6.QtGui import (
     QColor,
     QCursor,
     QFont,
-    QLinearGradient,
     QPainter,
     QPen,
-    QRadialGradient,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -24,7 +22,7 @@ WS_EX_TOOLWINDOW = 0x00000080
 
 
 class FloatingDictationPill(QWidget):
-    """Sleek, Fluent-style floating microphone bar that NEVER steals keyboard focus."""
+    """Minimal native-Windows-11-style floating microphone bar that never steals focus."""
 
     mic_clicked = Signal()
     cancel_clicked = Signal()
@@ -50,9 +48,9 @@ class FloatingDictationPill(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setMouseTracking(True)
 
-        self._margin = 12
-        self._pill_w = 312
-        self._pill_h = 56
+        self._margin = 10
+        self._pill_w = 296
+        self._pill_h = 50
         self.setFixedSize(self._pill_w + self._margin * 2, self._pill_h + self._margin * 2)
 
         self._state = self.STATE_IDLE
@@ -68,13 +66,13 @@ class FloatingDictationPill(QWidget):
 
         m = self._margin
         cy = m + self._pill_h / 2.0
-        self._rect_mic = QRectF(m + 8, cy - 20, 40, 40)
-        self._rect_close = QRectF(m + self._pill_w - 36, cy - 14, 28, 28)
-        self._rect_settings = QRectF(m + self._pill_w - 68, cy - 14, 28, 28)
-        self._divider_x = m + self._pill_w - 76
+        self._rect_mic = QRectF(m + 7, cy - 18, 36, 36)
+        self._rect_close = QRectF(m + self._pill_w - 34, cy - 13, 26, 26)
+        self._rect_settings = QRectF(m + self._pill_w - 64, cy - 13, 26, 26)
+        self._divider_x = m + self._pill_w - 72
 
         self._anim_timer = QTimer(self)
-        self._anim_timer.setInterval(30)
+        self._anim_timer.setInterval(33)
         self._anim_timer.timeout.connect(self._on_anim_tick)
 
         self._status_reset_timer = QTimer(self)
@@ -193,7 +191,7 @@ class FloatingDictationPill(QWidget):
                 if zone == "mic":
                     tip = "Bitir ve yazdır" if self._state == self.STATE_LISTENING else f"Dikteyi başlat ({self._hotkey_label})"
                 elif zone == "settings":
-                    tip = "Ayarlar ve API"
+                    tip = "Ayarlar"
                 elif zone == "close":
                     tip = "İptal et (Esc)" if self._state == self.STATE_LISTENING else "Gizle"
                 else:
@@ -242,249 +240,195 @@ class FloatingDictationPill(QWidget):
 
         m = self._margin
         pill_rect = QRectF(m, m, self._pill_w, self._pill_h)
-        radius = self._pill_h / 2.0
+        radius = 14.0  # Clean Windows 11 Fluent rounded bar (not overly bubbly)
 
-        # Layered soft ambient drop shadow
-        for spread, alpha in ((10, 14), (6, 24), (3, 38)):
-            sr = pill_rect.adjusted(-spread + 1, -spread + 4, spread - 1, spread + 4)
+        # Subtle crisp drop shadow
+        for spread, alpha in ((6, 18), (3, 30)):
+            sr = pill_rect.adjusted(-spread + 1, -spread + 3, spread - 1, spread + 3)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, alpha))
-            p.drawRoundedRect(sr, radius + spread * 0.5, radius + spread * 0.5)
+            p.drawRoundedRect(sr, radius + 2, radius + 2)
 
-        # Obsidian dark acrylic pill body
-        bg_grad = QLinearGradient(pill_rect.topLeft(), pill_rect.bottomLeft())
-        bg_grad.setColorAt(0.0, QColor(34, 37, 48, 248))
-        bg_grad.setColorAt(0.5, QColor(23, 25, 34, 250))
-        bg_grad.setColorAt(1.0, QColor(17, 19, 26, 252))
-        p.setBrush(bg_grad)
-
+        # Native Windows 11 dark neutral surface
+        p.setBrush(QColor(31, 31, 31, 246))
         if self._state == self.STATE_LISTENING:
-            pulse = 0.55 + 0.45 * math.sin(self._anim_phase * 1.4)
-            border_color = QColor(255, 82, 102, int(145 + 95 * pulse))
-            pen_w = 1.6
-        elif self._state == self.STATE_TRANSCRIBING:
-            pulse = 0.55 + 0.45 * math.sin(self._anim_phase * 1.6)
-            border_color = QColor(99, 155, 255, int(135 + 95 * pulse))
-            pen_w = 1.5
+            border_color = QColor(229, 72, 77, 175)
         elif self._state == self.STATE_SUCCESS:
-            border_color = QColor(52, 211, 153, 210)
-            pen_w = 1.5
+            border_color = QColor(62, 180, 115, 170)
         elif self._state == self.STATE_ERROR:
-            border_color = QColor(251, 191, 36, 210)
-            pen_w = 1.5
+            border_color = QColor(218, 165, 52, 170)
         else:
-            border_color = QColor(255, 255, 255, 42)
-            pen_w = 1.1
+            border_color = QColor(62, 62, 62, 230)
 
-        p.setPen(QPen(border_color, pen_w))
+        p.setPen(QPen(border_color, 1.1))
         p.drawRoundedRect(pill_rect, radius, radius)
 
-        # Subtle inner top glass highlight
-        inner_rect = pill_rect.adjusted(1.5, 1.5, -1.5, -1.5)
-        p.setPen(QPen(QColor(255, 255, 255, 18), 1.0))
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(inner_rect, radius - 1.5, radius - 1.5)
-
-        # Left prominent Microphone button
+        # Left microphone button
         self._draw_mic_button(p)
 
-        # Center state display (cleanly bounded left of divider)
+        # Center area
         if self._state == self.STATE_LISTENING:
             self._draw_waveform(p)
         elif self._state == self.STATE_TRANSCRIBING:
             self._draw_transcribing(p)
         elif self._state == self.STATE_SUCCESS:
-            self._draw_status_message(p, self._status_text or "Yazıldı", QColor(74, 222, 128))
+            self._draw_status_message(p, self._status_text or "Yazıldı", QColor(120, 215, 160))
         elif self._state == self.STATE_ERROR:
-            self._draw_status_message(p, self._status_text or "Ses algılanmadı", QColor(251, 191, 36))
+            self._draw_status_message(p, self._status_text or "Ses algılanmadı", QColor(235, 195, 95))
         else:
             self._draw_idle_info(p)
 
-        # Subtle vertical hairline divider before action buttons
+        # Divider before Settings & Close
         cy = m + self._pill_h / 2.0
-        p.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
-        p.drawLine(int(self._divider_x), int(cy - 11), int(self._divider_x), int(cy + 11))
+        p.setPen(QPen(QColor(58, 58, 58), 1.0))
+        p.drawLine(int(self._divider_x), int(cy - 10), int(self._divider_x), int(cy + 10))
 
-        # Always-visible Settings gear & Close/Cancel
         self._draw_settings_button(p)
         self._draw_close_button(p)
 
     def _draw_mic_glyph(self, p: QPainter, cx: float, cy: float, color: QColor):
         p.setPen(Qt.NoPen)
         p.setBrush(color)
-        p.drawRoundedRect(QRectF(cx - 3.7, cy - 8.8, 7.4, 11.6), 3.7, 3.7)
+        p.drawRoundedRect(QRectF(cx - 3.4, cy - 8.2, 6.8, 10.8), 3.4, 3.4)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(color, 1.85, Qt.SolidLine, Qt.RoundCap))
-        p.drawArc(QRectF(cx - 6.8, cy - 4.0, 13.6, 10.8), 190 * 16, 160 * 16)
-        p.drawLine(int(cx), int(cy + 7.0), int(cx), int(cy + 9.8))
-        p.drawLine(int(cx - 3.8), int(cy + 9.8), int(cx + 3.8), int(cy + 9.8))
+        p.setPen(QPen(color, 1.7, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(QRectF(cx - 6.2, cy - 3.6, 12.4, 10.0), 190 * 16, 160 * 16)
+        p.drawLine(int(cx), int(cy + 6.5), int(cx), int(cy + 9.2))
+        p.drawLine(int(cx - 3.4), int(cy + 9.2), int(cx + 3.4), int(cy + 9.2))
 
     def _draw_mic_button(self, p: QPainter):
         r = self._rect_mic
         cx, cy = r.center().x(), r.center().y()
+        p.setPen(Qt.NoPen)
 
         if self._state == self.STATE_LISTENING:
-            pulse = 0.5 + 0.5 * math.sin(self._anim_phase * 1.8)
-            glow = QRadialGradient(cx, cy, 24 + 4 * pulse)
-            glow.setColorAt(0.55, QColor(255, 71, 87, int(90 + 45 * pulse)))
-            glow.setColorAt(1.0, QColor(255, 71, 87, 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(glow)
-            p.drawEllipse(r.adjusted(-6, -6, 6, 6))
-
-            grad = QLinearGradient(r.topLeft(), r.bottomRight())
-            grad.setColorAt(0.0, QColor(255, 95, 112))
-            grad.setColorAt(1.0, QColor(220, 38, 70))
-            p.setBrush(grad)
-            p.drawEllipse(r)
-
+            p.setBrush(QColor(220, 56, 62))
+            p.drawRoundedRect(r, 10, 10)
             self._draw_mic_glyph(p, cx, cy, QColor(255, 255, 255))
             return
 
         if self._state == self.STATE_TRANSCRIBING:
-            grad = QLinearGradient(r.topLeft(), r.bottomRight())
-            grad.setColorAt(0.0, QColor(59, 130, 246))
-            grad.setColorAt(1.0, QColor(109, 85, 245))
-            p.setPen(Qt.NoPen)
-            p.setBrush(grad)
-            p.drawEllipse(r)
-
-            pen = QPen(QColor(255, 255, 255, 240), 2.5, Qt.SolidLine, Qt.RoundCap)
+            p.setBrush(QColor(46, 46, 46))
+            p.drawRoundedRect(r, 10, 10)
+            pen = QPen(QColor(225, 225, 225), 2.1, Qt.SolidLine, Qt.RoundCap)
             p.setPen(pen)
             p.setBrush(Qt.NoBrush)
-            arc_r = r.adjusted(9.5, 9.5, -9.5, -9.5)
+            arc_r = r.adjusted(9, 9, -9, -9)
             start_angle = int((-self._anim_phase * 180 / math.pi) * 16)
-            p.drawArc(arc_r, start_angle, 225 * 16)
+            p.drawArc(arc_r, start_angle, 210 * 16)
             return
 
-        p.setPen(Qt.NoPen)
-        if self._hover_zone == "mic":
-            grad = QLinearGradient(r.topLeft(), r.bottomRight())
-            grad.setColorAt(0.0, QColor(88, 138, 255))
-            grad.setColorAt(1.0, QColor(99, 102, 241))
-            p.setBrush(grad)
-        else:
-            p.setBrush(QColor(46, 50, 64))
-        p.drawEllipse(r)
-
-        mic_color = QColor(255, 255, 255) if self._hover_zone == "mic" else QColor(232, 236, 246)
-        self._draw_mic_glyph(p, cx, cy, mic_color)
+        p.setBrush(QColor(56, 56, 56) if self._hover_zone == "mic" else QColor(42, 42, 42))
+        p.drawRoundedRect(r, 10, 10)
+        self._draw_mic_glyph(p, cx, cy, QColor(240, 240, 240))
 
     def _draw_idle_info(self, p: QPainter):
         m = self._margin
-        left_x = m + 58
+        left_x = m + 54
         cy = m + self._pill_h / 2.0
         avail_w = max(80.0, self._divider_x - left_x - 8)
 
         font_main = QFont("Segoe UI", 9)
         font_main.setWeight(QFont.DemiBold)
         p.setFont(font_main)
-        p.setPen(QColor(240, 244, 252))
-        p.drawText(QRectF(left_x, cy - 17, avail_w, 18), Qt.AlignVCenter | Qt.AlignLeft, "Dikte hazır")
+        p.setPen(QColor(238, 238, 238))
+        p.drawText(QRectF(left_x, cy - 15, avail_w, 16), Qt.AlignVCenter | Qt.AlignLeft, "Dikte hazır")
 
         font_sub = QFont("Segoe UI", 8)
         p.setFont(font_sub)
-        p.setPen(QColor(150, 160, 182))
-        p.drawText(QRectF(left_x, cy + 1, avail_w, 16), Qt.AlignVCenter | Qt.AlignLeft, f"Kısayol: {self._hotkey_label}")
+        p.setPen(QColor(150, 150, 150))
+        p.drawText(QRectF(left_x, cy + 1, avail_w, 15), Qt.AlignVCenter | Qt.AlignLeft, self._hotkey_label)
 
     def _draw_waveform(self, p: QPainter):
         m = self._margin
         cy = m + self._pill_h / 2.0
         n = len(self._levels)
-        bar_w = 3.8
+        bar_w = 3.2
         gap = 4.2
         total_w = n * bar_w + (n - 1) * gap
-        start_x = m + 58
+        start_x = m + 54
 
+        p.setPen(Qt.NoPen)
         for i, lvl in enumerate(self._levels):
-            idle_wave = 0.05 * math.sin(self._anim_phase * 1.3 + i * 0.55)
-            h = max(4.5, min(28.0, (lvl + abs(idle_wave)) * 28.0))
+            idle_wave = 0.04 * math.sin(self._anim_phase * 1.3 + i * 0.55)
+            h = max(4.0, min(24.0, (lvl + abs(idle_wave)) * 24.0))
             x = start_x + i * (bar_w + gap)
             y = cy - h / 2.0
-
-            t = i / max(1, n - 1)
-            r_col = int(255 * (1 - t) + 175 * t)
-            g_col = int(90 * (1 - t) + 115 * t)
-            b_col = int(112 * (1 - t) + 255 * t)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(r_col, g_col, b_col, 240))
-            p.drawRoundedRect(QRectF(x, y, bar_w, h), 2.0, 2.0)
+            # Clean neutral white/silver bars
+            alpha = int(165 + 85 * min(1.0, lvl))
+            p.setBrush(QColor(235, 235, 235, alpha))
+            p.drawRoundedRect(QRectF(x, y, bar_w, h), 1.6, 1.6)
 
         elapsed = max(0, int(time.monotonic() - self._record_start_ts))
         mins, secs = divmod(elapsed, 60)
-        timer_txt = f"{mins}:{secs:02d}"
         font_t = QFont("Segoe UI", 9)
-        font_t.setWeight(QFont.DemiBold)
+        font_t.setWeight(QFont.Medium)
         p.setFont(font_t)
-        p.setPen(QColor(222, 228, 242))
+        p.setPen(QColor(185, 185, 185))
         p.drawText(
-            QRectF(start_x + total_w + 10, cy - 11, 44, 22),
+            QRectF(start_x + total_w + 10, cy - 10, 42, 20),
             Qt.AlignVCenter | Qt.AlignLeft,
-            timer_txt,
+            f"{mins}:{secs:02d}",
         )
 
     def _draw_transcribing(self, p: QPainter):
         m = self._margin
         cy = m + self._pill_h / 2.0
-        left_x = m + 58
+        left_x = m + 54
 
         font_main = QFont("Segoe UI", 9)
-        font_main.setWeight(QFont.DemiBold)
+        font_main.setWeight(QFont.Medium)
         p.setFont(font_main)
-        p.setPen(QColor(186, 214, 255))
+        p.setPen(QColor(215, 215, 215))
         p.drawText(
-            QRectF(left_x, cy - 15, 130, 18),
+            QRectF(left_x, cy - 14, 130, 17),
             Qt.AlignVCenter | Qt.AlignLeft,
             self._status_text or "Çevriliyor...",
         )
 
-        # Smooth animated shimmer progress bar underneath
-        bar_rect = QRectF(left_x, cy + 7, max(90.0, self._divider_x - left_x - 14), 4.0)
+        # Clean minimal neutral progress bar
+        bar_rect = QRectF(left_x, cy + 7, max(85.0, self._divider_x - left_x - 14), 3.0)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 24))
-        p.drawRoundedRect(bar_rect, 2.0, 2.0)
+        p.setBrush(QColor(60, 60, 60))
+        p.drawRoundedRect(bar_rect, 1.5, 1.5)
 
         sweep = (math.sin(self._anim_phase * 1.4) + 1.0) / 2.0
-        seg_w = bar_rect.width() * 0.42
+        seg_w = bar_rect.width() * 0.35
         seg_x = bar_rect.x() + sweep * (bar_rect.width() - seg_w)
-        shimmer_grad = QLinearGradient(seg_x, 0, seg_x + seg_w, 0)
-        shimmer_grad.setColorAt(0.0, QColor(96, 165, 250, 40))
-        shimmer_grad.setColorAt(0.5, QColor(129, 178, 255, 240))
-        shimmer_grad.setColorAt(1.0, QColor(167, 139, 250, 40))
-        p.setBrush(shimmer_grad)
-        p.drawRoundedRect(QRectF(seg_x, bar_rect.y(), seg_w, 4.0), 2.0, 2.0)
+        p.setBrush(QColor(215, 215, 215))
+        p.drawRoundedRect(QRectF(seg_x, bar_rect.y(), seg_w, 3.0), 1.5, 1.5)
 
     def _draw_status_message(self, p: QPainter, text: str, color: QColor):
         m = self._margin
         cy = m + self._pill_h / 2.0
-        left_x = m + 58
+        left_x = m + 54
         avail_w = max(80.0, self._divider_x - left_x - 10)
 
         font_main = QFont("Segoe UI", 9)
-        font_main.setWeight(QFont.DemiBold)
+        font_main.setWeight(QFont.Medium)
         p.setFont(font_main)
         p.setPen(color)
         elided = p.fontMetrics().elidedText(text, Qt.ElideRight, int(avail_w))
-        p.drawText(QRectF(left_x, cy - 11, avail_w, 22), Qt.AlignVCenter | Qt.AlignLeft, elided)
+        p.drawText(QRectF(left_x, cy - 10, avail_w, 20), Qt.AlignVCenter | Qt.AlignLeft, elided)
 
     def _draw_settings_button(self, p: QPainter):
         r = self._rect_settings
         p.setPen(Qt.NoPen)
         if self._hover_zone == "settings":
-            p.setBrush(QColor(255, 255, 255, 32))
-            p.drawEllipse(r)
+            p.setBrush(QColor(58, 58, 58))
+            p.drawRoundedRect(r, 7, 7)
         cx, cy = r.center().x(), r.center().y()
-        color = QColor(245, 248, 255) if self._hover_zone == "settings" else QColor(168, 178, 198)
+        color = QColor(240, 240, 240) if self._hover_zone == "settings" else QColor(160, 160, 160)
 
-        p.setPen(QPen(color, 1.6))
+        p.setPen(QPen(color, 1.5))
         p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QRectF(cx - 3.7, cy - 3.7, 7.4, 7.4))
+        p.drawEllipse(QRectF(cx - 3.5, cy - 3.5, 7.0, 7.0))
         for i in range(6):
             ang = i * math.pi / 3.0
-            x1 = cx + math.cos(ang) * 4.5
-            y1 = cy + math.sin(ang) * 4.5
-            x2 = cx + math.cos(ang) * 6.7
-            y2 = cy + math.sin(ang) * 6.7
+            x1 = cx + math.cos(ang) * 4.3
+            y1 = cy + math.sin(ang) * 4.3
+            x2 = cx + math.cos(ang) * 6.3
+            y2 = cy + math.sin(ang) * 6.3
             p.drawLine(int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2)))
 
     def _draw_close_button(self, p: QPainter):
@@ -492,15 +436,12 @@ class FloatingDictationPill(QWidget):
         hovered = self._hover_zone == "close"
         p.setPen(Qt.NoPen)
         if hovered:
-            bg = QColor(239, 68, 68, 75) if self._state == self.STATE_LISTENING else QColor(255, 255, 255, 32)
-            p.setBrush(bg)
-            p.drawEllipse(r)
+            p.setBrush(QColor(180, 50, 55, 160) if self._state == self.STATE_LISTENING else QColor(58, 58, 58))
+            p.drawRoundedRect(r, 7, 7)
 
         cx, cy = r.center().x(), r.center().y()
-        color = QColor(255, 138, 148) if (hovered and self._state == self.STATE_LISTENING) else (
-            QColor(245, 248, 255) if hovered else QColor(162, 172, 192)
-        )
-        p.setPen(QPen(color, 1.7, Qt.SolidLine, Qt.RoundCap))
-        d = 4.4
+        color = QColor(245, 245, 245) if hovered else QColor(155, 155, 155)
+        p.setPen(QPen(color, 1.5, Qt.SolidLine, Qt.RoundCap))
+        d = 4.0
         p.drawLine(int(cx - d), int(cy - d), int(cx + d), int(cy + d))
         p.drawLine(int(cx + d), int(cy - d), int(cx - d), int(cy + d))
