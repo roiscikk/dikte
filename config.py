@@ -1,10 +1,29 @@
 import copy
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-APP_DIR = Path(__file__).resolve().parent
+
+def _resolve_app_dir() -> Path:
+    """Keep config.json next to Dikte.exe when compiled with Nuitka, or in repo folder in dev."""
+    if getattr(sys, "frozen", False) or ("__compiled__" in globals()) or Path(sys.executable).name.lower() == "dikte.exe":
+        exe_dir = Path(sys.executable).resolve().parent
+        # If running from read-only Program Files, fall back to %APPDATA%\Dikte
+        try:
+            test_file = exe_dir / ".dikte_write_test"
+            test_file.touch()
+            test_file.unlink()
+            return exe_dir
+        except Exception:
+            appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "Dikte"
+            appdata.mkdir(parents=True, exist_ok=True)
+            return appdata
+    return Path(__file__).resolve().parent
+
+
+APP_DIR = _resolve_app_dir()
 CONFIG_PATH = APP_DIR / "config.json"
 
 DEFAULT_PROVIDERS: Dict[str, Dict[str, Any]] = {
@@ -81,6 +100,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "sound_effects": True,
     "auto_hide": True,
     "start_with_windows": False,
+    "auto_update": True,
     "custom_dictionary": [],
     "offline_fallback": True,
     "offline_whisper_model": "small",

@@ -37,24 +37,35 @@ Arka planda sessizce çalışır; tek tuşa (`AltGr`) bastığınızda ekranın 
 
 ## 📦 Kurulum
 
-### 1. Projeyi İndirin
+### ⚡ Hızlı Kurulum (Tek Tıkla `.exe` — Python Gerektirmez)
+1. [GitHub Releases](https://github.com/roiscikk/dikte/releases/latest) sayfasından **`Dikte.exe`** dosyasını indirin.
+2. Çift tıklayıp çalıştırın — sağ alttan bildirim gelecek ve arka planda hazır bekleyecektir.
+3. Yeni sürüm yayınlandığında **otomatik olarak GitHub'dan indirip kendini günceller!**
+
+### 🛠️ Kaynak Koddan Çalıştırma (Geliştiriciler için)
+
+#### 1. Projeyi İndirin
 ```bash
 git clone https://github.com/roiscikk/dikte.git
 cd dikte
 ```
 
-### 2. Sanal Ortam Oluşturun ve Bağımlılıkları Yükleyin
+#### 2. Sanal Ortam Oluşturun ve Bağımlılıkları Yükleyin
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 3. Uygulamayı Başlatın
+#### 3. Uygulamayı Başlatın
 - **Sessiz başlatma (önerilen, konsol penceresi açmaz):** `Dikte_Baslat.vbs` dosyasına çift tıklayın.
-- **Konsol ile başlatma:** `Dikte_Baslat.bat` dosyasına çift tıklayın veya:
-  ```powershell
-  .\.venv\Scripts\python.exe main.py
-  ```
+- **Konsol ile başlatma:** `Dikte_Baslat.bat` dosyasına çift tıklayın veya `.\.venv\Scripts\python.exe main.py` çalıştırın.
+
+#### 4. Nuitka ile Kendi `.exe` Dosyanızı Derleme
+```powershell
+pip install nuitka ordered-set zstandard
+python build_nuitka.py
+```
+Çıktı `dist/Dikte.exe` olarak oluşturulur. Ayrıca `v*` etiketi (ör. `v1.0.0`) push'landığında GitHub Actions otomatik olarak Nuitka ile `Dikte.exe` derleyip Releases sayfasında yayınlar.
 
 İlk açılışta sağ alttaki sistem tepsisindeki mikrofon ikonuna sağ tıklayıp **Ayarlar ve API Sağlayıcıları** bölümünden API anahtarınızı (ör. [Groq Console](https://console.groq.com/keys)) ekleyin.
 

@@ -27,6 +27,8 @@ from audio_engine import list_input_devices
 from hotkey_manager import format_hotkey_display
 from startup_manager import is_startup_enabled
 from transcriber import MultiProviderTranscriber, is_local_whisper_installed
+from updater import check_for_update, download_and_install_update, is_compiled_exe
+from version import APP_VERSION
 
 DARK_QSS = """
 QDialog {
@@ -171,6 +173,9 @@ class SettingsDialog(QDialog):
 
     _hotkey_captured = Signal(str)
     _api_test_finished = Signal(bool, str)
+    _update_check_done = Signal(object, object)
+    _update_install_done = Signal(bool, str)
+    update_restart_requested = Signal()
 
     def __init__(
         self,
@@ -197,6 +202,8 @@ class SettingsDialog(QDialog):
 
         self._hotkey_captured.connect(self._on_hotkey_captured)
         self._api_test_finished.connect(self._on_api_test_result)
+        self._update_check_done.connect(self._on_update_check_done)
+        self._update_install_done.connect(self._on_update_install_done)
 
         self._build_ui()
         self._load_provider_fields(self._current_pid)
@@ -206,7 +213,7 @@ class SettingsDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        header = QLabel("Dikte Ayarları")
+        header = QLabel(f"Dikte Ayarları  (v{APP_VERSION})")
         header.setFont(QFont("Segoe UI", 13, QFont.Bold))
         header.setStyleSheet("color: #ffffff;")
         root.addWidget(header)
@@ -300,6 +307,10 @@ class SettingsDialog(QDialog):
         self.chk_startup = QCheckBox("Windows açıldığında otomatik başlat (arka planda sessizce)")
         self.chk_startup.setChecked(is_startup_enabled())
         lay_g.addWidget(self.chk_startup)
+
+        self.chk_auto_update = QCheckBox("Yeni sürüm çıkınca GitHub'dan otomatik indir ve güncelle")
+        self.chk_auto_update.setChecked(bool(self._config.get("auto_update", True)))
+        lay_g.addWidget(self.chk_auto_update)
 
         self.chk_noise = QCheckBox("Gürültü ve sessizlik temizleyici (uğultu ve dip sesleri atar)")
         self.chk_noise.setChecked(bool(self._config.get("noise_reduction", True)))
@@ -465,9 +476,14 @@ class SettingsDialog(QDialog):
 
         tabs.addTab(tab_hist, f"Geçmiş ({len(self._history)})")
 
-        # Bottom Save / Cancel
+        # Bottom Save / Cancel + Update Check
         bottom = QHBoxLayout()
-        bottom.addStretch(1)
+        self.btn_check_update = QPushButton("Güncelleme Kontrol Et")
+        self.btn_check_update.clicked.connect(self._check_update_clicked)
+        self.lbl_update_status = QLabel("")
+        self.lbl_update_status.setStyleSheet("font-size: 11px; color: #94a3b8;")
+        bottom.addWidget(self.btn_check_update)
+        bottom.addWidget(self.lbl_update_status, 1)
         btn_cancel = QPushButton("İptal")
         btn_cancel.clicked.connect(self.reject)
         btn_save = QPushButton("Kaydet")
@@ -637,6 +653,48 @@ class SettingsDialog(QDialog):
         if item:
             self._copy_history_item(item)
 
+    def _check_update_clicked(self):
+        self.btn_check_update.setEnabled(False)
+        self.lbl_update_status.setText("Kontrol ediliyor...")
+        self.lbl_update_status.setStyleSheet("font-size: 11px; color: #93c5fd;")
+
+        def _worker():
+            rel, err = check_for_update()
+            self._update_check_done.emit(rel, err)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_update_check_done(self, rel, err):
+        if err:
+            self.btn_check_update.setEnabled(True)
+            self.lbl_update_status.setText("Kontrol edilemedi.")
+            self.lbl_update_status.setStyleSheet("font-size: 11px; color: #fbbf24;")
+            return
+        if rel is None:
+            self.btn_check_update.setEnabled(True)
+            self.lbl_update_status.setText(f"✓ Güncel (v{APP_VERSION})")
+            self.lbl_update_status.setStyleSheet("font-size: 11px; color: #4ade80;")
+            return
+
+        self.lbl_update_status.setText(f"v{rel.version} indiriliyor...")
+        self.lbl_update_status.setStyleSheet("font-size: 11px; color: #93c5fd;")
+
+        def _dl_worker():
+            ok, msg = download_and_install_update(rel)
+            self._update_install_done.emit(ok, msg)
+
+        threading.Thread(target=_dl_worker, daemon=True).start()
+
+    def _on_update_install_done(self, ok: bool, msg: str):
+        self.btn_check_update.setEnabled(True)
+        self.lbl_update_status.setText(msg)
+        self.lbl_update_status.setStyleSheet(
+            "font-size: 11px; color: #4ade80;" if ok else "font-size: 11px; color: #f87171;"
+        )
+        if ok and is_compiled_exe():
+            self.accept()
+            self.update_restart_requested.emit()
+
     def get_updated_config(self) -> Dict[str, Any]:
         if self._current_pid != "local_whisper" and self.txt_new_key.text().strip():
             self._add_api_key()
@@ -654,6 +712,7 @@ class SettingsDialog(QDialog):
         cfg["mode"] = self.cmb_mode.currentData()
         cfg["input_device"] = self.cmb_mic.currentData()
         cfg["start_with_windows"] = self.chk_startup.isChecked()
+        cfg["auto_update"] = self.chk_auto_update.isChecked()
         cfg["noise_reduction"] = self.chk_noise.isChecked()
         cfg["smart_cleanup"] = self.chk_smart.isChecked()
         cfg["sound_effects"] = self.chk_sounds.isChecked()

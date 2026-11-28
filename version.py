@@ -1,0 +1,5 @@
+APP_NAME = "Dikte"
+APP_VERSION = "1.0.0"
+GITHUB_REPO = "roiscikk/dikte"
+GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+GITHUB_RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"

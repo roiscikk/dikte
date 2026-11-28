@@ -9,6 +9,10 @@ _APP_VALUE_NAME = "Dikte"
 
 
 def _startup_command() -> str:
+    # When compiled with Nuitka into Dikte.exe, register the exe directly!
+    if getattr(sys, "frozen", False) or ("__compiled__" in globals()) or Path(sys.executable).name.lower() == "dikte.exe":
+        return f'"{Path(sys.executable).resolve()}"'
+
     pythonw = APP_DIR / ".venv" / "Scripts" / "pythonw.exe"
     if not pythonw.exists():
         pythonw = Path(sys.executable).with_name("pythonw.exe")

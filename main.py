@@ -22,6 +22,8 @@ from text_inserter import insert_text_at_cursor
 from transcriber import MultiProviderTranscriber
 from ui_pill import FloatingDictationPill
 from ui_settings import SettingsDialog
+from updater import check_for_update, download_and_install_update, is_compiled_exe
+from version import APP_VERSION
 
 logging.basicConfig(
     filename=str(APP_DIR / "dikte.log"),
@@ -70,6 +72,8 @@ class DictationController(QObject):
     _auto_stop_ready = Signal()
     _transcription_done = Signal(str, float)
     _transcription_error = Signal(str)
+    _update_ready = Signal(object)
+    _update_installed = Signal(bool, str)
 
     def __init__(self):
         super().__init__()
@@ -105,6 +109,8 @@ class DictationController(QObject):
         self._auto_stop_ready.connect(self._on_auto_stop_silence)
         self._transcription_done.connect(self._on_transcription_done)
         self._transcription_error.connect(self._on_transcription_error)
+        self._update_ready.connect(self._on_background_update_found)
+        self._update_installed.connect(self._on_background_update_installed)
 
         # Connect global hotkeys
         self.hotkeys.toggle_triggered.connect(self.toggle_recording)
@@ -134,11 +140,15 @@ class DictationController(QObject):
 
         hk_disp = format_hotkey_display(hk)
         self.tray.showMessage(
-            "Dikte Arka Planda Çalışıyor",
+            f"Dikte v{APP_VERSION} Arka Planda Çalışıyor",
             f"Konuşmak için {hk_disp} tuşuna bir kez basın. Susunca otomatik yazıp kapanır.",
             QSystemTrayIcon.Information,
             4000,
         )
+
+        # Silent background GitHub update check 5s after startup
+        if self.cfg.get("auto_update", True):
+            QTimer.singleShot(5000, self._check_updates_background)
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(make_tray_icon("idle"), self)
@@ -164,6 +174,10 @@ class DictationController(QObject):
         act_settings = QAction("Ayarlar ve API Sağlayıcıları...", self)
         act_settings.triggered.connect(self.open_settings)
         menu.addAction(act_settings)
+
+        act_update = QAction("Güncellemeleri Kontrol Et...", self)
+        act_update.triggered.connect(self._manual_update_check)
+        menu.addAction(act_update)
 
         menu.addSeparator()
 
@@ -386,6 +400,7 @@ class DictationController(QObject):
             history=self.history,
             on_pause_hotkey=self.hotkeys.set_paused,
         )
+        dlg.update_restart_requested.connect(self.quit_app)
         accepted = dlg.exec()
         self._settings_open = False
 
@@ -410,6 +425,56 @@ class DictationController(QObject):
                 self._hide_if_idle()
             else:
                 self.pill.show()
+
+    def _check_updates_background(self):
+        def _worker():
+            rel, _ = check_for_update()
+            if rel is not None:
+                self._update_ready.emit(rel)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _manual_update_check(self):
+        def _worker():
+            rel, err = check_for_update()
+            if err:
+                self.tray.showMessage("Güncelleme", f"Kontrol edilemedi: {err}", QSystemTrayIcon.Warning, 3000)
+            elif rel is None:
+                self.tray.showMessage("Dikte Güncel", f"En son sürümü (v{APP_VERSION}) kullanıyorsunuz.", QSystemTrayIcon.Information, 3000)
+            else:
+                self._update_ready.emit(rel)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_background_update_found(self, rel):
+        log.info("New release found on GitHub: v%s", rel.version)
+        if is_compiled_exe() and rel.download_url and self.cfg.get("auto_update", True):
+            self.tray.showMessage(
+                f"Yeni Güncelleme: v{rel.version}",
+                "Yeni sürüm arka planda indiriliyor, bitince otomatik güncellenecek...",
+                QSystemTrayIcon.Information,
+                4000,
+            )
+
+            def _dl():
+                ok, msg = download_and_install_update(rel)
+                self._update_installed.emit(ok, msg)
+
+            threading.Thread(target=_dl, daemon=True).start()
+        else:
+            self.tray.showMessage(
+                f"Yeni Sürüm Mevcut: v{rel.version}",
+                "Güncellemek için Ayarlar'dan 'Güncelleme Kontrol Et' butonuna tıklayın.",
+                QSystemTrayIcon.Information,
+                5000,
+            )
+
+    def _on_background_update_installed(self, ok: bool, msg: str):
+        if ok:
+            self.tray.showMessage("Dikte Güncellendi", msg, QSystemTrayIcon.Information, 3000)
+            QTimer.singleShot(800, self.quit_app)
+        else:
+            log.warning("Auto-update failed: %s", msg)
 
     def quit_app(self):
         self.recorder.cancel()
