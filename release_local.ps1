@@ -8,9 +8,9 @@ $Py = ".\.venv\Scripts\python.exe"
 $Version = (& $Py -c "import version; print(version.APP_VERSION)").Trim()
 $Tag = "v$Version"
 
-Write-Host "Building Dikte $Tag locally..." -ForegroundColor Cyan
+Write-Host "Building Dikte $Tag locally (Nuitka standalone -> Inno Setup)..." -ForegroundColor Cyan
 
-# 1. Build Nuitka standalone (for Setup) + portable onefile
+# 1. Fast Nuitka standalone build
 & $Py build_nuitka.py
 if ($LASTEXITCODE -ne 0) { throw "Nuitka build failed!" }
 
@@ -30,21 +30,16 @@ Write-Host "Compiling Windows Setup installer ($Tag)..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed!" }
 
 $SetupExe = "dist\Dikte_Setup_v$Version.exe"
-$PortableExe = "dist\Dikte_Portable_v$Version.exe"
-
 if (-not (Test-Path $SetupExe)) { throw "Missing $SetupExe" }
-if (-not (Test-Path $PortableExe)) { throw "Missing $PortableExe" }
 
 # 3. Publish / update GitHub Release directly via gh CLI
 Write-Host "Publishing GitHub Release $Tag..." -ForegroundColor Cyan
 $existing = gh release view $Tag 2>$null
 if ($LASTEXITCODE -eq 0) {
-    gh release upload $Tag $SetupExe $PortableExe --clobber
+    gh release upload $Tag $SetupExe --clobber
 } else {
-    gh release create $Tag $SetupExe $PortableExe --title "Dikte $Tag" --generate-notes
+    gh release create $Tag $SetupExe --title "Dikte $Tag" --generate-notes
 }
 
 Write-Host ""
-Write-Host "DONE! Published $Tag with:" -ForegroundColor Green
-Write-Host "  - $SetupExe" -ForegroundColor Green
-Write-Host "  - $PortableExe" -ForegroundColor Green
+Write-Host "DONE! Published $Tag with $SetupExe" -ForegroundColor Green

@@ -1,12 +1,11 @@
-"""Build Dikte for Windows using Nuitka (standalone folder for Setup + optional onefile portable).
+"""Fast Nuitka builder for Dikte (Windows standalone folder for Inno Setup).
 
 Usage:
-    python build_nuitka.py                 # Build standalone (for Inno Setup) + portable onefile
-    python build_nuitka.py --standalone    # Only standalone folder (dist/Dikte.dist)
-    python build_nuitka.py --onefile       # Only portable single exe (dist/Dikte_Portable_vX.Y.Z.exe)
-    python build_nuitka.py --with-local    # Also bundle torch + openai-whisper (large)
+    python build_nuitka.py             # Fast standalone build (dist/Dikte.dist -> for Dikte_Setup)
+    python build_nuitka.py --onefile   # Also build portable single exe
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -20,7 +19,6 @@ ICON_PATH = ROOT / "assets" / "dikte.ico"
 
 
 def ensure_icon() -> Path:
-    """Generate a crisp Windows .ico file using PySide6 if not present."""
     ICON_PATH.parent.mkdir(parents=True, exist_ok=True)
     if ICON_PATH.exists():
         return ICON_PATH
@@ -39,7 +37,7 @@ def ensure_icon() -> Path:
     p.setBrush(QColor(30, 34, 48))
     p.drawRoundedRect(QRectF(8, 8, 240, 240), 56, 56)
 
-    p.setPen(QPen(QColor(99, 102, 241), 10))
+    p.setPen(QPen(QColor(0, 120, 212), 10))
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(QRectF(16, 16, 224, 224), 50, 50)
 
@@ -58,11 +56,13 @@ def ensure_icon() -> Path:
     return ICON_PATH
 
 
-def _common_flags(ico: Path, with_local: bool):
-    cmd = [
+def _common_flags(ico: Path):
+    jobs = max(2, os.cpu_count() or 4)
+    return [
         sys.executable,
         "-m",
         "nuitka",
+        f"--jobs={jobs}",
         "--windows-console-mode=disable",
         "--enable-plugin=pyside6",
         f"--windows-icon-from-ico={ico}",
@@ -70,42 +70,36 @@ def _common_flags(ico: Path, with_local: bool):
         f"--file-version={APP_VERSION}.0",
         f"--product-version={APP_VERSION}.0",
         "--company-name=Dikte",
-        "--file-description=AI-Powered Voice Dictation for Windows",
+        "--file-description=Voice Dictation for Windows",
         f"--output-dir={DIST_DIR}",
         "--assume-yes-for-downloads",
-        "--include-package=sounddevice",
-        "--include-package=scipy.signal",
-        "--include-package=groq",
-        "--include-package=httpx",
-        "--include-package=keyboard",
-        "--include-package=pyperclip",
+        # Exclude tests, unused Qt modules, and optional heavy offline ML libs for fast builds
         "--nofollow-import-to=pytest",
+        "--nofollow-import-to=unittest",
         "--nofollow-import-to=tkinter",
         "--nofollow-import-to=matplotlib",
+        "--nofollow-import-to=scipy.tests",
+        "--nofollow-import-to=numpy.testing",
+        "--nofollow-import-to=keyboard._mouse_tests",
         "--nofollow-import-to=PySide6.QtWebEngineCore",
         "--nofollow-import-to=PySide6.QtWebEngineWidgets",
         "--nofollow-import-to=PySide6.QtPdf",
         "--nofollow-import-to=PySide6.QtMultimedia",
+        "--nofollow-import-to=torch",
+        "--nofollow-import-to=whisper",
+        "--nofollow-import-to=numba",
+        "--nofollow-import-to=llvmlite",
     ]
-    if not with_local:
-        cmd += [
-            "--nofollow-import-to=torch",
-            "--nofollow-import-to=whisper",
-            "--nofollow-import-to=numba",
-            "--nofollow-import-to=llvmlite",
-        ]
-    return cmd
 
 
-def build_standalone(ico: Path, with_local: bool) -> Path:
-    cmd = _common_flags(ico, with_local) + [
+def build_standalone(ico: Path) -> Path:
+    cmd = _common_flags(ico) + [
         "--standalone",
         "--output-filename=Dikte.exe",
         str(ROOT / "main.py"),
     ]
-    print("Building Nuitka standalone:", " ".join(cmd))
+    print("Building Nuitka standalone...")
     subprocess.run(cmd, check=True)
-    # Nuitka names standalone folder after script stem (main.dist) -> normalize to Dikte.dist
     src_dist = DIST_DIR / "main.dist"
     target_dist = DIST_DIR / "Dikte.dist"
     if src_dist.exists():
@@ -119,14 +113,14 @@ def build_standalone(ico: Path, with_local: bool) -> Path:
     return target_dist
 
 
-def build_onefile(ico: Path, with_local: bool) -> Path:
+def build_onefile(ico: Path) -> Path:
     out_name = f"Dikte_Portable_v{APP_VERSION}.exe"
-    cmd = _common_flags(ico, with_local) + [
+    cmd = _common_flags(ico) + [
         "--onefile",
         f"--output-filename={out_name}",
         str(ROOT / "main.py"),
     ]
-    print("Building Nuitka onefile portable:", " ".join(cmd))
+    print("Building Nuitka portable onefile...")
     subprocess.run(cmd, check=True)
     out_exe = DIST_DIR / out_name
     if not out_exe.exists():
@@ -138,22 +132,14 @@ def build_onefile(ico: Path, with_local: bool) -> Path:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--standalone", action="store_true", help="Build standalone folder for Inno Setup")
-    parser.add_argument("--onefile", action="store_true", help="Build portable onefile exe")
-    parser.add_argument("--with-local", action="store_true", help="Bundle torch + openai-whisper")
+    parser.add_argument("--onefile", action="store_true", help="Also build portable onefile exe")
     args = parser.parse_args()
 
     ico = ensure_icon()
     DIST_DIR.mkdir(parents=True, exist_ok=True)
-
-    # Default: build both standalone (for Setup installer) and portable onefile
-    do_standalone = args.standalone or (not args.standalone and not args.onefile)
-    do_onefile = args.onefile or (not args.standalone and not args.onefile)
-
-    if do_standalone:
-        build_standalone(ico, args.with_local)
-    if do_onefile:
-        build_onefile(ico, args.with_local)
+    build_standalone(ico)
+    if args.onefile:
+        build_onefile(ico)
 
 
 if __name__ == "__main__":
