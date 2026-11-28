@@ -70,6 +70,9 @@ QLineEdit, QComboBox, QPlainTextEdit {
     border-radius: 5px;
     padding: 6px 9px;
 }
+QLineEdit, QComboBox {
+    min-height: 22px;
+}
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
     border: 1px solid #0078d4;
 }
@@ -311,9 +314,12 @@ class SettingsDialog(QDialog):
         lay_g.addWidget(self.cmb_autostop)
 
         row_ml = QHBoxLayout()
+        row_ml.setSpacing(10)
         col_mode = QVBoxLayout()
+        col_mode.setSpacing(4)
         col_mode.addWidget(QLabel("Kayıt Modu:"))
         self.cmb_mode = QComboBox()
+        self.cmb_mode.setMinimumHeight(34)
         self.cmb_mode.addItem("Tek Basış (Aç/Kapat)", "toggle")
         self.cmb_mode.addItem("Basılı Tut-Konuş", "hold")
         idx_mode = self.cmb_mode.findData(self._config.get("mode", "toggle"))
@@ -322,8 +328,10 @@ class SettingsDialog(QDialog):
         col_mode.addWidget(self.cmb_mode)
 
         col_lang = QVBoxLayout()
+        col_lang.setSpacing(4)
         col_lang.addWidget(QLabel("Dil:"))
         self.cmb_lang = QComboBox()
+        self.cmb_lang.setMinimumHeight(34)
         self.cmb_lang.addItem("Türkçe (Önerilen)", "tr")
         self.cmb_lang.addItem("Otomatik Algıla", "auto")
         self.cmb_lang.addItem("İngilizce", "en")
