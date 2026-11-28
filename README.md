@@ -35,8 +35,22 @@ Runs silently in the system tray; tap **`AltGr`** to summon a sleek, non-focus-s
 
 ## 📦 Installation
 
-### ⚡ Recommended: Windows Setup Installer (No Python Required)
-1. Download **`Dikte_Setup_vX.Y.Z.exe`** from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest). *(A zero-install **`Dikte_Portable_vX.Y.Z.exe`** is also available on the same page.)*
+### ⚡ One-Line Silent Install (Recommended — No Python, No Wizard)
+
+**PowerShell:**
+```powershell
+iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex
+```
+
+**CMD (Command Prompt):**
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex"
+```
+
+This automatically fetches the latest `Dikte_Setup` from GitHub Releases, installs it silently in the background (no Inno Setup wizard popup), enables Windows Startup, and launches Dikte in your system tray.
+
+### 🖱️ Manual Download (Windows Setup / Portable)
+1. Download **`Dikte_Setup_vX.Y.Z.exe`** (or **`Dikte_Portable_vX.Y.Z.exe`**) from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest).
 2. Run the Setup wizard — installs cleanly without admin rights, adds a Start Menu shortcut, and optionally enables Windows Startup.
 3. On first launch, paste your API key (e.g., [Groq Console](https://console.groq.com/keys), Google Gemini, OpenRouter, or Custom) into **Settings → Sağlayıcı ve API**.
 4. Whenever a new release is published on GitHub, Dikte **automatically downloads and installs the update** in the background.
