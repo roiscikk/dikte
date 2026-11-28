@@ -27,8 +27,9 @@ from PySide6.QtWidgets import (
 
 from audio_engine import list_input_devices
 from hotkey_manager import format_hotkey_display
+from offline_whisper import download_and_test_model, is_engine_ready, is_model_ready
 from startup_manager import is_startup_enabled
-from transcriber import MultiProviderTranscriber, is_local_whisper_installed
+from transcriber import MultiProviderTranscriber
 from updater import check_for_update, download_and_install_update, is_compiled_exe
 from version import APP_VERSION
 
@@ -180,6 +181,8 @@ class SettingsDialog(QDialog):
     _api_test_finished = Signal(bool, str)
     _update_check_done = Signal(object, object)
     _update_install_done = Signal(bool, str)
+    _offline_progress = Signal(str, int)
+    _offline_done = Signal(bool, str)
     update_restart_requested = Signal()
 
     def __init__(
@@ -211,6 +214,8 @@ class SettingsDialog(QDialog):
         self._api_test_finished.connect(self._on_api_test_result)
         self._update_check_done.connect(self._on_update_check_done)
         self._update_install_done.connect(self._on_update_install_done)
+        self._offline_progress.connect(self._on_offline_progress)
+        self._offline_done.connect(self._on_offline_done)
 
         self._build_ui()
         self._load_provider_fields(self._current_pid)
@@ -490,23 +495,28 @@ class SettingsDialog(QDialog):
         self.chk_offline_fallback.setChecked(bool(self._config.get("offline_fallback", True)))
         lay_d.addWidget(self.chk_offline_fallback)
 
-        lay_d.addWidget(QLabel("Yerel OpenAI Whisper Modeli (ilk kullanımda otomatik indirilir):"))
+        lay_d.addWidget(QLabel("Yerel Whisper Modeli (seçtiğiniz model otomatik indirilir):"))
+        off_row = QHBoxLayout()
         self.cmb_offline_model = QComboBox()
+        self.cmb_offline_model.setMinimumHeight(34)
         for label, val in LOCAL_WHISPER_MODELS:
             self.cmb_offline_model.addItem(label, val)
         saved_om = self._config.get("offline_whisper_model", "small")
         idx_om = self.cmb_offline_model.findData(saved_om)
         self.cmb_offline_model.setCurrentIndex(idx_om if idx_om >= 0 else 2)
-        lay_d.addWidget(self.cmb_offline_model)
+        self.cmb_offline_model.currentIndexChanged.connect(self._refresh_offline_status)
 
-        whisper_ok = is_local_whisper_installed()
-        lbl_w_status = QLabel(
-            "✓ openai-whisper kurulu ve çevrimdışı kullanıma hazır."
-            if whisper_ok
-            else "⚠ openai-whisper henüz kurulu değil (pip install openai-whisper)."
-        )
-        lbl_w_status.setStyleSheet("color: #4ade80;" if whisper_ok else "color: #fbbf24;")
-        lay_d.addWidget(lbl_w_status)
+        self.btn_dl_offline = QPushButton("İndir ve Test Et")
+        self.btn_dl_offline.setObjectName("primaryBtn")
+        self.btn_dl_offline.clicked.connect(self._start_offline_download_test)
+        off_row.addWidget(self.cmb_offline_model, 1)
+        off_row.addWidget(self.btn_dl_offline)
+        lay_d.addLayout(off_row)
+
+        self.lbl_offline_status = QLabel("")
+        self.lbl_offline_status.setWordWrap(True)
+        lay_d.addWidget(self.lbl_offline_status)
+        self._refresh_offline_status()
         lay_d.addStretch(1)
 
         tabs.addTab(tab_dict, "Sözlük ve Offline")
@@ -708,6 +718,47 @@ class SettingsDialog(QDialog):
         item = self.lst_history.currentItem()
         if item:
             self._copy_history_item(item)
+
+    def _refresh_offline_status(self):
+        mname = self.cmb_offline_model.currentData() or "small"
+        if is_engine_ready() and is_model_ready(mname):
+            self.lbl_offline_status.setText(f"✓ Yerel Whisper ({mname}) kurulu ve çevrimdışı kullanıma hazır.")
+            self.lbl_offline_status.setStyleSheet("color: #4ade80;")
+            self.btn_dl_offline.setText("Test Et")
+        else:
+            self.lbl_offline_status.setText(
+                f"Seçili model ({mname}) henüz indirilmedi. 'İndir ve Test Et' ile otomatik kurabilirsiniz."
+            )
+            self.lbl_offline_status.setStyleSheet("color: #9e9e9e;")
+            self.btn_dl_offline.setText("İndir ve Test Et")
+
+    def _start_offline_download_test(self):
+        mname = self.cmb_offline_model.currentData() or "small"
+        self.btn_dl_offline.setEnabled(False)
+        self.cmb_offline_model.setEnabled(False)
+        self.lbl_offline_status.setText(f"Başlatılıyor ({mname})...")
+        self.lbl_offline_status.setStyleSheet("color: #93c5fd;")
+
+        def _worker():
+            ok, msg = download_and_test_model(
+                model_name=mname,
+                on_progress=lambda lbl, pct: self._offline_progress.emit(lbl, pct),
+            )
+            self._offline_done.emit(ok, msg)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_offline_progress(self, label: str, pct: int):
+        self.lbl_offline_status.setText(f"{label}... %{pct}")
+        self.lbl_offline_status.setStyleSheet("color: #93c5fd;")
+
+    def _on_offline_done(self, ok: bool, msg: str):
+        self.btn_dl_offline.setEnabled(True)
+        self.cmb_offline_model.setEnabled(True)
+        self.lbl_offline_status.setText(msg)
+        self.lbl_offline_status.setStyleSheet("color: #4ade80;" if ok else "color: #f87171;")
+        if ok:
+            self.btn_dl_offline.setText("Test Et")
 
     def _check_update_clicked(self):
         self.btn_check_update.setEnabled(False)

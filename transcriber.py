@@ -202,6 +202,9 @@ def _audio_prompt_for_llm(language: str, smart_cleanup: bool, terms: List[str]) 
 
 
 def is_local_whisper_installed() -> bool:
+    import offline_whisper
+    if offline_whisper.is_engine_ready():
+        return True
     try:
         import whisper  # noqa: F401
         return True
@@ -223,28 +226,37 @@ def _transcribe_local_openai_whisper(
     language: str = "tr",
     terms: Optional[List[str]] = None,
 ) -> str:
-    try:
-        import torch
-        import whisper
-    except ImportError as exc:
-        raise RuntimeError(
-            "Yerel OpenAI Whisper kurulu değil! Kurmak için: pip install openai-whisper"
-        ) from exc
+    """Run local offline Whisper using fast auto-downloading whisper.cpp engine
+    (works inside compiled Dikte.exe with zero PyTorch/ffmpeg), falling back to Python openai-whisper if needed."""
+    import offline_whisper
 
-    mname = (model_name or "small").strip()
+    mname = (model_name or "small").strip().lower()
+    try:
+        raw = offline_whisper.transcribe_wav_bytes(
+            wav_bytes=wav_bytes,
+            model_name=mname,
+            language=language,
+            terms=terms,
+        )
+        return _clean_whisper_text(raw, prompt_terms=terms)
+    except Exception as cpp_err:
+        log.warning("whisper.cpp local transcription failed (%s), checking Python openai-whisper...", cpp_err)
+        try:
+            import torch
+            import whisper
+        except ImportError:
+            raise cpp_err
+
     with _LOCAL_MODEL_LOCK:
         model = _LOCAL_MODEL_CACHE.get(mname)
         if model is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
-            log.info("Loading local OpenAI Whisper model '%s' on %s...", mname, device)
-            # Clear older cached models to avoid high RAM usage when switching models
             _LOCAL_MODEL_CACHE.clear()
             model = whisper.load_model(mname, device=device)
             _LOCAL_MODEL_CACHE[mname] = model
 
     audio_np = _wav_bytes_to_float32(wav_bytes)
     use_fp16 = bool(getattr(model, "device", None) and str(model.device).startswith("cuda"))
-
     kwargs: Dict[str, Any] = {
         "temperature": 0.0,
         "fp16": use_fp16,
@@ -288,9 +300,10 @@ class MultiProviderTranscriber:
         pid = provider_id or self._provider_id
 
         if pid == "local_whisper":
-            if is_local_whisper_installed():
-                return True, f"Yerel OpenAI Whisper hazır! (Seçili model: {model or self._cfg.get('model', 'small')})"
-            return False, "openai-whisper paketi kurulu değil (pip install openai-whisper)."
+            import offline_whisper
+            mname = model or self._cfg.get("model", "small")
+            ok, msg = offline_whisper.download_and_test_model(mname)
+            return ok, msg
 
         keys = [api_key.strip()] if (api_key and api_key.strip()) else self._get_keys()
         if not keys:

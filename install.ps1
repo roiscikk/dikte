@@ -80,11 +80,12 @@ try {
 
     Write-Host ""
     Write-Host "=========================================" -ForegroundColor Green
-    Write-Host "  Dikte $Tag installed successfully!     " -ForegroundColor Green
-    Write-Host "  Running in the system tray.            " -ForegroundColor Green
-    Write-Host "  Tap AltGr anywhere to start dictating. " -ForegroundColor Green
+    Write-Host "  Dikte $Tag kuruldu!                    " -ForegroundColor Green
+    Write-Host "  Arka planda calisiyor (AltGr ile ac).  " -ForegroundColor Green
     Write-Host "=========================================" -ForegroundColor Green
     Write-Host ""
+    Start-Sleep -Milliseconds 900
+    exit 0
 }
 catch {
     Write-Host ""

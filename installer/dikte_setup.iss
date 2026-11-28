@@ -49,6 +49,6 @@ Name: "{autodesktop}\Dikte"; Filename: "{app}\Dikte.exe"; Tasks: desktopicon
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Dikte"; ValueData: """{app}\Dikte.exe"""; Flags: uninsdeletevalue; Tasks: startup
 
 [Run]
-Filename: "{app}\Dikte.exe"; Description: "{cm:LaunchProgram,Dikte}"; Flags: nowait postinstall skipifsilent
-; Also relaunch automatically after a silent auto-update (/VERYSILENT)
-Filename: "{app}\Dikte.exe"; Flags: nowait skipifnotsilent
+Filename: "{app}\Dikte.exe"; Description: "{cm:LaunchProgram,Dikte}"; Flags: nowait shellexec postinstall skipifsilent
+; Detached launch after silent install/auto-update so CMD/PowerShell exits immediately!
+Filename: "{app}\Dikte.exe"; Flags: nowait shellexec skipifnotsilent

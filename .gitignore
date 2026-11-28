@@ -4,6 +4,7 @@ config.json
 # Loglar ve geçici dosyalar
 dikte.log
 *.log
+offline/
 
 # Python sanal ortamı ve önbellek
 .venv/
