@@ -1,14 +1,21 @@
 import base64
+import io
 import logging
 import re
+import threading
+import wave
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
+import numpy as np
 from groq import Groq
 
 log = logging.getLogger("dikte")
 
-# Known Whisper phantom hallucinations when audio is mostly noise/silence
+# Thread-safe cache for local OpenAI Whisper model
+_LOCAL_MODEL_LOCK = threading.Lock()
+_LOCAL_MODEL_CACHE: Dict[str, Any] = {}
+
 HALLUCINATION_EXACT = {
     "altyazı",
     "altyazı m.k.",
@@ -58,13 +65,61 @@ def _tr_lower(s: str) -> str:
     return s.replace("İ", "i").replace("I", "ı").lower()
 
 
-def _clean_whisper_text(text: str) -> str:
+def parse_dictionary_entries(entries: Optional[List[str]]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Parse custom dictionary lines into (hint_terms, replacement_pairs).
+    Supports both plain terms ('PySide6') and explicit mappings ('grok -> Groq')."""
+    terms: List[str] = []
+    replacements: List[Tuple[str, str]] = []
+    if not entries:
+        return terms, replacements
+
+    seen = set()
+    for raw in entries:
+        if not isinstance(raw, str):
+            continue
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "->" in line or "=>" in line:
+            sep = "->" if "->" in line else "=>"
+            parts = line.split(sep, 1)
+            src = parts[0].strip()
+            dst = parts[1].strip()
+            if src and dst:
+                replacements.append((src, dst))
+                if dst.lower() not in seen:
+                    seen.add(dst.lower())
+                    terms.append(dst)
+        else:
+            if line.lower() not in seen:
+                seen.add(line.lower())
+                terms.append(line)
+    return terms, replacements
+
+
+def apply_dictionary_replacements(text: str, replacements: List[Tuple[str, str]]) -> str:
+    if not text or not replacements:
+        return text
+    out = text
+    for src, dst in replacements:
+        pattern = re.compile(rf"(?<!\w){re.escape(src)}(?!\w)", re.IGNORECASE)
+        out = pattern.sub(dst, out)
+    return out
+
+
+def _clean_whisper_text(text: str, prompt_terms: Optional[List[str]] = None) -> str:
     if not text:
         return ""
 
     cleaned = ACOUSTIC_TAG_RE.sub(" ", text)
     cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    # Guard against Whisper echoing the dictionary prompt on near-empty audio
+    if prompt_terms:
+        joined_prompt = ", ".join(prompt_terms)
+        if _tr_lower(cleaned).strip(" .") == _tr_lower(joined_prompt).strip(" ."):
+            return ""
 
     lowered = _tr_lower(cleaned)
     normalized = lowered.strip(" .!?,;:\"'`-–—")
@@ -126,25 +181,88 @@ def _extract_reliable_text(transcription) -> str:
     return " ".join(kept_parts).strip()
 
 
-def _audio_prompt_for_llm(language: str, smart_cleanup: bool) -> str:
+def _audio_prompt_for_llm(language: str, smart_cleanup: bool, terms: List[str]) -> str:
     lang_hint = (
         "Türkçe" if language == "tr" else ("İngilizce" if language == "en" else "konuşulan dilde")
     )
+    dict_note = ""
+    if terms:
+        dict_note = f" Özel terimler (geçerse aynen bu yazımla kullan): {', '.join(terms[:40])}."
+
     if smart_cleanup:
         return (
             f"Bu ses kaydını {lang_hint} olarak eksiksiz yazıya dök. "
-            "Gereksiz dolgu seslerini (ııı, eee, hım) ve kekelemeleri temizle, noktalama işaretlerini düzelt. "
-            "Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
+            "Gereksiz dolgu seslerini (ııı, eee, hım) ve kekelemeleri temizle, noktalama işaretlerini düzelt."
+            f"{dict_note} Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
         )
     return (
-        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök. "
+        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök.{dict_note} "
         "Konuşma yoksa boş döndür. ASLA yorum veya cevap ekleme; SADECE metni yaz."
     )
 
 
+def is_local_whisper_installed() -> bool:
+    try:
+        import whisper  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _wav_bytes_to_float32(wav_bytes: bytes) -> np.ndarray:
+    """Decode 16kHz PCM WAV bytes directly to float32 numpy array (no ffmpeg needed!)."""
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    pcm16 = np.frombuffer(raw, dtype=np.int16)
+    return (pcm16.astype(np.float32) / 32768.0).copy()
+
+
+def _transcribe_local_openai_whisper(
+    wav_bytes: bytes,
+    model_name: str = "small",
+    language: str = "tr",
+    terms: Optional[List[str]] = None,
+) -> str:
+    try:
+        import torch
+        import whisper
+    except ImportError as exc:
+        raise RuntimeError(
+            "Yerel OpenAI Whisper kurulu değil! Kurmak için: pip install openai-whisper"
+        ) from exc
+
+    mname = (model_name or "small").strip()
+    with _LOCAL_MODEL_LOCK:
+        model = _LOCAL_MODEL_CACHE.get(mname)
+        if model is None:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            log.info("Loading local OpenAI Whisper model '%s' on %s...", mname, device)
+            # Clear older cached models to avoid high RAM usage when switching models
+            _LOCAL_MODEL_CACHE.clear()
+            model = whisper.load_model(mname, device=device)
+            _LOCAL_MODEL_CACHE[mname] = model
+
+    audio_np = _wav_bytes_to_float32(wav_bytes)
+    use_fp16 = bool(getattr(model, "device", None) and str(model.device).startswith("cuda"))
+
+    kwargs: Dict[str, Any] = {
+        "temperature": 0.0,
+        "fp16": use_fp16,
+        "condition_on_previous_text": False,
+    }
+    if language and language != "auto":
+        kwargs["language"] = language
+    if terms:
+        kwargs["initial_prompt"] = ", ".join(terms[:30])
+
+    result = model.transcribe(audio_np, **kwargs)
+    raw = (result.get("text") or "").strip() if isinstance(result, dict) else ""
+    return _clean_whisper_text(raw, prompt_terms=terms)
+
+
 class MultiProviderTranscriber:
-    """Supports Groq, Google Gemini, OpenRouter, and Custom OpenAI-compatible endpoints
-    with automatic multi-API-key failover/rotation."""
+    """Supports Groq, Google Gemini, OpenRouter, Custom OpenAI-compatible, and Local OpenAI Whisper
+    with multi-API-key failover, custom dictionary, and automatic offline fallback."""
 
     def __init__(self, provider_id: str = "groq", provider_cfg: Optional[Dict[str, Any]] = None):
         self._provider_id = provider_id or "groq"
@@ -168,6 +286,12 @@ class MultiProviderTranscriber:
         model: Optional[str] = None,
     ) -> Tuple[bool, str]:
         pid = provider_id or self._provider_id
+
+        if pid == "local_whisper":
+            if is_local_whisper_installed():
+                return True, f"Yerel OpenAI Whisper hazır! (Seçili model: {model or self._cfg.get('model', 'small')})"
+            return False, "openai-whisper paketi kurulu değil (pip install openai-whisper)."
+
         keys = [api_key.strip()] if (api_key and api_key.strip()) else self._get_keys()
         if not keys:
             return False, "En az bir API anahtarı ekleyin."
@@ -204,7 +328,6 @@ class MultiProviderTranscriber:
                     return True, "OpenRouter bağlantısı başarılı!"
                 return False, f"OpenRouter hata ({r.status_code}): {r.text[:120]}"
 
-            # Custom OpenAI-compatible
             if not url:
                 return False, "Özel sağlayıcı için Base URL gerekli."
             r = httpx.get(
@@ -223,37 +346,63 @@ class MultiProviderTranscriber:
         wav_bytes: bytes,
         language: str = "tr",
         smart_cleanup: bool = True,
+        custom_dictionary: Optional[List[str]] = None,
+        offline_fallback: bool = False,
+        offline_whisper_model: str = "small",
     ) -> str:
+        terms, replacements = parse_dictionary_entries(custom_dictionary)
+
+        # Direct local OpenAI Whisper provider
+        if self._provider_id == "local_whisper":
+            local_model = (self._cfg.get("model") or offline_whisper_model or "small").strip()
+            text = _transcribe_local_openai_whisper(
+                wav_bytes=wav_bytes,
+                model_name=local_model,
+                language=language,
+                terms=terms,
+            )
+            return apply_dictionary_replacements(text, replacements)
+
         keys = self._get_keys()
-        if not keys:
-            raise RuntimeError("API anahtarı ayarlanmamış!")
+        online_err: Optional[Exception] = None
 
-        last_err: Optional[Exception] = None
-        n = len(keys)
-        start_idx = self._key_index % n
+        if keys:
+            n = len(keys)
+            start_idx = self._key_index % n
+            for offset in range(n):
+                idx = (start_idx + offset) % n
+                key = keys[idx]
+                try:
+                    text = self._transcribe_with_key(
+                        key=key,
+                        wav_bytes=wav_bytes,
+                        language=language,
+                        smart_cleanup=smart_cleanup,
+                        terms=terms,
+                    )
+                    self._key_index = idx
+                    return apply_dictionary_replacements(text, replacements)
+                except Exception as exc:
+                    online_err = exc
+                    log.warning("Provider %s key #%d failed: %s", self._provider_id, idx + 1, exc)
+                    if offset + 1 < n:
+                        continue
+        else:
+            online_err = RuntimeError("API anahtarı ayarlanmamış!")
 
-        for offset in range(n):
-            idx = (start_idx + offset) % n
-            key = keys[idx]
-            try:
-                text = self._transcribe_with_key(
-                    key=key,
-                    wav_bytes=wav_bytes,
-                    language=language,
-                    smart_cleanup=smart_cleanup,
-                )
-                self._key_index = idx
-                return text
-            except Exception as exc:
-                last_err = exc
-                log.warning("Provider %s key #%d failed: %s", self._provider_id, idx + 1, exc)
-                # Try next key if multiple keys exist
-                if offset + 1 < n:
-                    continue
-                raise
+        # Automatic Offline Fallback via local OpenAI Whisper
+        if offline_fallback:
+            log.info("Online provider failed (%s) -> falling back to local OpenAI Whisper (%s)", online_err, offline_whisper_model)
+            text = _transcribe_local_openai_whisper(
+                wav_bytes=wav_bytes,
+                model_name=offline_whisper_model or "small",
+                language=language,
+                terms=terms,
+            )
+            return apply_dictionary_replacements(text, replacements)
 
-        if last_err:
-            raise last_err
+        if online_err:
+            raise online_err
         return ""
 
     def _transcribe_with_key(
@@ -262,18 +411,19 @@ class MultiProviderTranscriber:
         wav_bytes: bytes,
         language: str,
         smart_cleanup: bool,
+        terms: List[str],
     ) -> str:
         pid = self._provider_id
         model = (self._cfg.get("model") or "").strip()
         base_url = (self._cfg.get("base_url") or "").rstrip("/")
 
         if pid == "groq":
-            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup)
+            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup, terms)
         if pid == "google":
-            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup)
+            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup, terms)
         if pid == "openrouter":
-            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup)
-        return self._transcribe_custom(key, wav_bytes, model or "whisper-1", base_url, language)
+            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup, terms)
+        return self._transcribe_custom(key, wav_bytes, model or "whisper-1", base_url, language, terms)
 
     def _transcribe_groq(
         self,
@@ -282,9 +432,10 @@ class MultiProviderTranscriber:
         model: str,
         language: str,
         smart_cleanup: bool,
+        terms: List[str],
     ) -> str:
         client = Groq(api_key=key)
-        kwargs = dict(
+        kwargs: Dict[str, Any] = dict(
             file=("audio.wav", wav_bytes),
             model=model,
             temperature=0,
@@ -292,19 +443,27 @@ class MultiProviderTranscriber:
         )
         if language and language != "auto":
             kwargs["language"] = language
+        if terms:
+            kwargs["prompt"] = ", ".join(terms[:30])
 
         transcription = client.audio.transcriptions.create(**kwargs)
         raw_text = _extract_reliable_text(transcription)
-        cleaned = _clean_whisper_text(raw_text)
+        cleaned = _clean_whisper_text(raw_text, prompt_terms=terms)
         if not cleaned:
             return ""
 
         if smart_cleanup and len(cleaned) >= 4:
             cleanup_model = self._cfg.get("cleanup_model") or "qwen/qwen3.8-27b"
-            cleaned = self._groq_smart_cleanup(client, cleaned, cleanup_model)
+            cleaned = self._groq_smart_cleanup(client, cleaned, cleanup_model, terms)
         return cleaned
 
-    def _groq_smart_cleanup(self, client: Groq, text: str, model: str) -> str:
+    def _groq_smart_cleanup(self, client: Groq, text: str, model: str, terms: List[str]) -> str:
+        dict_rule = ""
+        if terms:
+            dict_rule = (
+                f"\n6. Aşağıdaki özel terimler/isimler metinde geçiyorsa (veya benzer telaffuz edildiyse) "
+                f"yazımlarını kesinlikle bu şekilde düzelt: {', '.join(terms[:40])}."
+            )
         system_prompt = (
             "Sen bir sesli dikte metin temizleyicisisin. Görevin SADECE verilen konuşma metnini temizlemektir:\n"
             "1. Gereksiz dolgu seslerini ve kekelemeleri kaldır ('ııı', 'eee', 'şey', 'hani' gibi anlamsız tekrarlar, "
@@ -312,7 +471,7 @@ class MultiProviderTranscriber:
             "2. Noktalama işaretlerini, büyük/küçük harf kullanımını ve imlayı doğal ve akıcı şekilde düzelt.\n"
             "3. Konuşmacının anlamını, tonunu, dilini ve teknik/özel kelimelerini AYNEN koru.\n"
             "4. ASLA metne cevap verme, yorum ekleme, açıklama yapma, tırnak içine alma veya çeviri yapma.\n"
-            "5. SADECE temizlenmiş metni döndür."
+            f"5. SADECE temizlenmiş metni döndür.{dict_rule}"
         )
         try:
             resp = client.chat.completions.create(
@@ -343,10 +502,11 @@ class MultiProviderTranscriber:
         base_url: str,
         language: str,
         smart_cleanup: bool,
+        terms: List[str],
     ) -> str:
         base = base_url or "https://generativelanguage.googleapis.com/v1beta"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup)
+        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms)
         payload = {
             "contents": [
                 {
@@ -368,7 +528,7 @@ class MultiProviderTranscriber:
         data = r.json()
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         raw = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
-        return _clean_whisper_text(raw)
+        return _clean_whisper_text(raw, prompt_terms=terms)
 
     def _transcribe_openrouter(
         self,
@@ -378,10 +538,11 @@ class MultiProviderTranscriber:
         base_url: str,
         language: str,
         smart_cleanup: bool,
+        terms: List[str],
     ) -> str:
         base = base_url or "https://openrouter.ai/api/v1"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup)
+        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms)
         payload = {
             "model": model,
             "temperature": 0.0,
@@ -399,7 +560,7 @@ class MultiProviderTranscriber:
             f"{base}/chat/completions",
             headers={
                 "Authorization": f"Bearer {key}",
-                "HTTP-Referer": "https://github.com/dikte",
+                "HTTP-Referer": "https://github.com/roiscikk/dikte",
                 "X-Title": "Dikte",
             },
             json=payload,
@@ -408,7 +569,7 @@ class MultiProviderTranscriber:
         r.raise_for_status()
         data = r.json()
         raw = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
-        return _clean_whisper_text(raw)
+        return _clean_whisper_text(raw, prompt_terms=terms)
 
     def _transcribe_custom(
         self,
@@ -417,12 +578,15 @@ class MultiProviderTranscriber:
         model: str,
         base_url: str,
         language: str,
+        terms: List[str],
     ) -> str:
         if not base_url:
             raise RuntimeError("Özel sağlayıcı için Base URL ayarlanmamış!")
-        form_data = {"model": model, "temperature": "0"}
+        form_data: Dict[str, str] = {"model": model, "temperature": "0"}
         if language and language != "auto":
             form_data["language"] = language
+        if terms:
+            form_data["prompt"] = ", ".join(terms[:30])
         r = httpx.post(
             f"{base_url}/audio/transcriptions",
             headers={"Authorization": f"Bearer {key}"},
@@ -436,8 +600,7 @@ class MultiProviderTranscriber:
             raw = (r.json().get("text") or "").strip()
         else:
             raw = r.text.strip()
-        return _clean_whisper_text(raw)
+        return _clean_whisper_text(raw, prompt_terms=terms)
 
 
-# Backward-compatible alias
 GroqTranscriber = MultiProviderTranscriber

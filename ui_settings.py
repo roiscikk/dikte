@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPlainTextEdit,
     QPushButton,
     QTabWidget,
     QVBoxLayout,
@@ -24,7 +25,8 @@ from PySide6.QtWidgets import (
 
 from audio_engine import list_input_devices
 from hotkey_manager import format_hotkey_display
-from transcriber import MultiProviderTranscriber
+from startup_manager import is_startup_enabled
+from transcriber import MultiProviderTranscriber, is_local_whisper_installed
 
 DARK_QSS = """
 QDialog {
@@ -42,7 +44,7 @@ QTabWidget::pane {
 QTabBar::tab {
     background-color: #16181f;
     color: #98a2b8;
-    padding: 8px 18px;
+    padding: 8px 14px;
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
     margin-right: 4px;
@@ -57,14 +59,14 @@ QTabBar::tab:selected {
 QLabel {
     color: #d6dceb;
 }
-QLineEdit, QComboBox {
+QLineEdit, QComboBox, QPlainTextEdit {
     background-color: #12141b;
     color: #f0f4fc;
     border: 1px solid #2e3446;
     border-radius: 7px;
     padding: 7px 10px;
 }
-QLineEdit:focus, QComboBox:focus {
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
     border: 1px solid #6366f1;
 }
 QComboBox::drop-down {
@@ -145,7 +147,16 @@ QListWidget::item:selected {
 }
 """
 
-PROVIDER_ORDER = ["groq", "google", "openrouter", "custom"]
+PROVIDER_ORDER = ["groq", "google", "openrouter", "custom", "local_whisper"]
+
+LOCAL_WHISPER_MODELS = [
+    ("tiny — Çok hızlı (~75 MB)", "tiny"),
+    ("base — Hızlı (~140 MB)", "base"),
+    ("small — Dengeli, Önerilen (~460 MB)", "small"),
+    ("medium — Yüksek doğruluk (~1.5 GB)", "medium"),
+    ("turbo — Hızlı & yüksek doğruluk (~1.6 GB)", "turbo"),
+    ("large-v3 — En yüksek doğruluk (~3 GB)", "large-v3"),
+]
 
 
 def _mask_key(k: str) -> str:
@@ -156,7 +167,7 @@ def _mask_key(k: str) -> str:
 
 
 class SettingsDialog(QDialog):
-    """Minimal, modern dark settings dialog with multi-provider & multi-API-key support."""
+    """Modern dark settings dialog: hotkeys, startup, multi-provider/keys, dictionary & offline Whisper."""
 
     _hotkey_captured = Signal(str)
     _api_test_finished = Signal(bool, str)
@@ -170,7 +181,7 @@ class SettingsDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Dikte Ayarları")
-        self.setMinimumWidth(510)
+        self.setMinimumWidth(530)
         self.setStyleSheet(DARK_QSS)
 
         self._config = copy.deepcopy(config)
@@ -206,7 +217,7 @@ class SettingsDialog(QDialog):
         # --- TAB 1: Genel ve Kısayol ---
         tab_general = QWidget()
         lay_g = QVBoxLayout(tab_general)
-        lay_g.setSpacing(9)
+        lay_g.setSpacing(8)
 
         lay_g.addWidget(QLabel("Kısayol Tuşu:"))
         hk_row = QHBoxLayout()
@@ -286,6 +297,10 @@ class SettingsDialog(QDialog):
         line.setStyleSheet("color: #2b3042;")
         lay_g.addWidget(line)
 
+        self.chk_startup = QCheckBox("Windows açıldığında otomatik başlat (arka planda sessizce)")
+        self.chk_startup.setChecked(is_startup_enabled())
+        lay_g.addWidget(self.chk_startup)
+
         self.chk_noise = QCheckBox("Gürültü ve sessizlik temizleyici (uğultu ve dip sesleri atar)")
         self.chk_noise.setChecked(bool(self._config.get("noise_reduction", True)))
         lay_g.addWidget(self.chk_noise)
@@ -327,21 +342,20 @@ class SettingsDialog(QDialog):
         self.cmb_provider.currentIndexChanged.connect(self._on_provider_changed)
         lay_a.addWidget(self.cmb_provider)
 
-        # Model (editable so user can pick preset or type custom model ID)
         lay_a.addWidget(QLabel("Model (hazır seçebilir veya elle yazabilirsiniz):"))
         self.cmb_model = QComboBox()
         self.cmb_model.setEditable(True)
         lay_a.addWidget(self.cmb_model)
 
-        # Base URL (editable for Custom / proxies)
         self.lbl_base_url = QLabel("Base URL (Özel sunucu / API adresi):")
         self.txt_base_url = QLineEdit()
         self.txt_base_url.setPlaceholderText("https://api.openai.com/v1")
         lay_a.addWidget(self.lbl_base_url)
         lay_a.addWidget(self.txt_base_url)
 
-        # Multi-API-Key Manager
-        lay_a.addWidget(QLabel("API Anahtarları (birden fazla eklerseniz limit dolunca otomatik sıradakine geçer):"))
+        self.lbl_keys_hdr = QLabel("API Anahtarları (birden fazla eklerseniz limit dolunca otomatik sıradakine geçer):")
+        lay_a.addWidget(self.lbl_keys_hdr)
+
         add_key_row = QHBoxLayout()
         self.txt_new_key = QLineEdit()
         self.txt_new_key.setEchoMode(QLineEdit.Password)
@@ -377,7 +391,60 @@ class SettingsDialog(QDialog):
 
         tabs.addTab(tab_api, "Sağlayıcı ve API")
 
-        # --- TAB 3: Geçmiş ---
+        # --- TAB 3: Sözlük ve Çevrimdışı ---
+        tab_dict = QWidget()
+        lay_d = QVBoxLayout(tab_dict)
+        lay_d.setSpacing(10)
+
+        lay_d.addWidget(QLabel("Kişisel Sözlük / Özel Terimler (her satıra bir kelime veya 'yanlış -> doğru'):"))
+        self.txt_dictionary = QPlainTextEdit()
+        self.txt_dictionary.setPlaceholderText(
+            "Örnek:\nGroq\nPySide6\nOpenRouter\ngrok -> Groq\npay sayd -> PySide6"
+        )
+        saved_dict = self._config.get("custom_dictionary", [])
+        if isinstance(saved_dict, list) and saved_dict:
+            self.txt_dictionary.setPlainText("\n".join(str(x) for x in saved_dict))
+        self.txt_dictionary.setMaximumHeight(140)
+        lay_d.addWidget(self.txt_dictionary)
+
+        sep2 = QFrame()
+        sep2.setFrameShape(QFrame.HLine)
+        sep2.setStyleSheet("color: #2b3042;")
+        lay_d.addWidget(sep2)
+
+        lbl_off_title = QLabel("Çevrimdışı (Offline) Yedek Modu — OpenAI Whisper")
+        lbl_off_title.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        lbl_off_title.setStyleSheet("color: #ffffff;")
+        lay_d.addWidget(lbl_off_title)
+
+        self.chk_offline_fallback = QCheckBox(
+            "İnternet kesilirse veya API hata verirse yerel OpenAI Whisper ile devam et"
+        )
+        self.chk_offline_fallback.setChecked(bool(self._config.get("offline_fallback", True)))
+        lay_d.addWidget(self.chk_offline_fallback)
+
+        lay_d.addWidget(QLabel("Yerel OpenAI Whisper Modeli (ilk kullanımda otomatik indirilir):"))
+        self.cmb_offline_model = QComboBox()
+        for label, val in LOCAL_WHISPER_MODELS:
+            self.cmb_offline_model.addItem(label, val)
+        saved_om = self._config.get("offline_whisper_model", "small")
+        idx_om = self.cmb_offline_model.findData(saved_om)
+        self.cmb_offline_model.setCurrentIndex(idx_om if idx_om >= 0 else 2)
+        lay_d.addWidget(self.cmb_offline_model)
+
+        whisper_ok = is_local_whisper_installed()
+        lbl_w_status = QLabel(
+            "✓ openai-whisper kurulu ve çevrimdışı kullanıma hazır."
+            if whisper_ok
+            else "⚠ openai-whisper henüz kurulu değil (pip install openai-whisper)."
+        )
+        lbl_w_status.setStyleSheet("color: #4ade80;" if whisper_ok else "color: #fbbf24;")
+        lay_d.addWidget(lbl_w_status)
+        lay_d.addStretch(1)
+
+        tabs.addTab(tab_dict, "Sözlük ve Offline")
+
+        # --- TAB 4: Geçmiş ---
         tab_hist = QWidget()
         lay_h = QVBoxLayout(tab_hist)
         lay_h.setSpacing(8)
@@ -433,15 +500,26 @@ class SettingsDialog(QDialog):
             self.cmb_model.setCurrentText(cur_model)
         self.cmb_model.blockSignals(False)
 
-        self.txt_base_url.setText(pdata.get("base_url", ""))
+        is_local = pid == "local_whisper"
         is_custom = pid == "custom"
+
+        self.lbl_base_url.setVisible(not is_local)
+        self.txt_base_url.setVisible(not is_local)
+        self.txt_base_url.setText(pdata.get("base_url", ""))
         self.txt_base_url.setReadOnly(not is_custom)
         self.txt_base_url.setStyleSheet(
             "" if is_custom else "color: #8c96ad; background-color: #141720;"
         )
 
+        # Hide API key widgets for local offline OpenAI Whisper
+        for w in (self.lbl_keys_hdr, self.txt_new_key, self.btn_toggle_eye, self.btn_add_key, self.lst_keys, self.btn_del_key):
+            w.setVisible(not is_local)
+
         self._refresh_keys_list()
-        self.lbl_api_status.setText("")
+        self.lbl_api_status.setText(
+            "Yerel OpenAI Whisper internet veya API anahtarı gerektirmez." if is_local else ""
+        )
+        self.lbl_api_status.setStyleSheet("color: #93c5fd;" if is_local else "")
 
     def _on_provider_changed(self):
         self._save_current_provider_fields()
@@ -523,15 +601,13 @@ class SettingsDialog(QDialog):
 
     def _test_api(self):
         self._save_current_provider_fields()
-        # If user typed a key in the input box without clicking "+ Ekle", include it for test
-        pending_key = self.txt_new_key.text().strip()
-        if pending_key:
+        if self._current_pid != "local_whisper" and self.txt_new_key.text().strip():
             self._add_api_key()
 
         pid = self._current_pid
         pdata = copy.deepcopy(self._providers.get(pid, {}))
         self.btn_test_api.setEnabled(False)
-        self.lbl_api_status.setText("Bağlantı test ediliyor...")
+        self.lbl_api_status.setText("Test ediliyor...")
         self.lbl_api_status.setStyleSheet("color: #93c5fd;")
 
         def _worker():
@@ -562,10 +638,12 @@ class SettingsDialog(QDialog):
             self._copy_history_item(item)
 
     def get_updated_config(self) -> Dict[str, Any]:
-        # Save any key still sitting in the input box
-        if self.txt_new_key.text().strip():
+        if self._current_pid != "local_whisper" and self.txt_new_key.text().strip():
             self._add_api_key()
         self._save_current_provider_fields()
+
+        raw_dict_lines = self.txt_dictionary.toPlainText().splitlines()
+        dict_entries = [ln.strip() for ln in raw_dict_lines if ln.strip()]
 
         cfg = copy.deepcopy(self._config)
         cfg["active_provider"] = self._current_pid
@@ -575,11 +653,15 @@ class SettingsDialog(QDialog):
         cfg["auto_stop_silence"] = float(self.cmb_autostop.currentData())
         cfg["mode"] = self.cmb_mode.currentData()
         cfg["input_device"] = self.cmb_mic.currentData()
+        cfg["start_with_windows"] = self.chk_startup.isChecked()
         cfg["noise_reduction"] = self.chk_noise.isChecked()
         cfg["smart_cleanup"] = self.chk_smart.isChecked()
         cfg["sound_effects"] = self.chk_sounds.isChecked()
         cfg["auto_hide"] = self.chk_autohide.isChecked()
         cfg["add_trailing_space"] = self.chk_space.isChecked()
+        cfg["custom_dictionary"] = dict_entries
+        cfg["offline_fallback"] = self.chk_offline_fallback.isChecked()
+        cfg["offline_whisper_model"] = self.cmb_offline_model.currentData()
         return cfg
 
     def closeEvent(self, event):

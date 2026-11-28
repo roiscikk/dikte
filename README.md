@@ -12,11 +12,14 @@ Arka planda sessizce çalışır; tek tuşa (`AltGr`) bastığınızda ekranın 
 
 ## ✨ Özellikler
 
-- **🚀 Çoklu Sağlayıcı Desteği:**
+- **🚀 Çoklu Sağlayıcı & Çevrimdışı (Offline) Yedek Modu:**
   - **Groq** (`whisper-large-v3` & `whisper-large-v3-turbo`) — ultra hızlı ve en yüksek Türkçe doğruluğu
   - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-2.5-pro`)
   - **OpenRouter** (`google/gemini-2.5-flash`, `openai/gpt-4o-mini-audio-preview` vb.)
   - **Özel (Custom)** — OpenAI `/audio/transcriptions` uyumlu herhangi bir API veya yerel sunucu
+  - **Yerel OpenAI Whisper (Çevrimdışı)** — İnternet kesilirse veya API limiti dolarsa seçtiğiniz yerel OpenAI Whisper modeliyle (`tiny`, `base`, `small`, `medium`, `turbo`, `large-v3`) internetsiz devam eder (Windows'ta `ffmpeg` gerektirmez!).
+- **📖 Kişisel Sözlük / Özel Terimler:** Whisper'ın sık yanlış yazdığı özel isimleri, marka/proje adlarını veya kod terimlerini (`Groq`, `PySide6`, `grok -> Groq` şeklinde) ekleyerek %100 doğru yazılmasını sağlayabilirsiniz.
+- **⚡ Windows Başlangıçta Otomatik Açılma:** Ayarlar'dan tek tıkla bilgisayar açıldığında arka planda sessizce başlamasını aktif edebilirsiniz.
 - **🔑 Çoklu API Anahtarı & Otomatik Yedekleme:** Her sağlayıcı için birden fazla API anahtarı ekleyebilirsiniz. Bir anahtar hız limitine (`429`) takılırsa veya hata verirse otomatik olarak sıradaki anahtara geçer.
 - **🎯 Tek Dokunuş Kısayol (`AltGr`) & Susunca Otomatik Kapanma:**
   - `AltGr` tuşuna bir kez basıp konuşun; konuşmayı bitirdiğinizde (varsayılan **1.8 sn** sessizlik sonrası) otomatik durur, çevirir, yazar ve gizlenir.

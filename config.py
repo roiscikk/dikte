@@ -51,6 +51,20 @@ DEFAULT_PROVIDERS: Dict[str, Dict[str, Any]] = {
             "whisper-large-v3",
         ],
     },
+    "local_whisper": {
+        "name": "Yerel OpenAI Whisper (Çevrimdışı)",
+        "api_keys": [],
+        "model": "small",
+        "base_url": "",
+        "preset_models": [
+            "tiny",
+            "base",
+            "small",
+            "medium",
+            "turbo",
+            "large-v3",
+        ],
+    },
 }
 
 DEFAULT_CONFIG: Dict[str, Any] = {
@@ -66,6 +80,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "add_trailing_space": True,
     "sound_effects": True,
     "auto_hide": True,
+    "start_with_windows": False,
+    "custom_dictionary": [],
+    "offline_fallback": True,
+    "offline_whisper_model": "small",
     "input_device": None,
     "window_x": None,
     "window_y": None,

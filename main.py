@@ -17,6 +17,7 @@ from config import (
     save_config,
 )
 from hotkey_manager import GlobalHotkeyManager, format_hotkey_display
+from startup_manager import set_startup_enabled
 from text_inserter import insert_text_at_cursor
 from transcriber import MultiProviderTranscriber
 from ui_pill import FloatingDictationPill
@@ -218,7 +219,9 @@ class DictationController(QObject):
         if self._settings_open or self.recorder.is_recording or self._busy_transcribing:
             return
 
-        if not get_active_api_keys(self.cfg):
+        pid = self.cfg.get("active_provider", "groq")
+        has_offline = bool(self.cfg.get("offline_fallback", True))
+        if pid != "local_whisper" and not get_active_api_keys(self.cfg) and not has_offline:
             self.pill.show()
             self.pill.set_state(FloatingDictationPill.STATE_ERROR, "API anahtarı eksik!", auto_reset_ms=2500)
             self.open_settings()
@@ -286,6 +289,9 @@ class DictationController(QObject):
         noise_red = bool(self.cfg.get("noise_reduction", True))
         lang = self.cfg.get("language", "tr")
         smart_clean = bool(self.cfg.get("smart_cleanup", True))
+        custom_dict = list(self.cfg.get("custom_dictionary", []))
+        offline_fb = bool(self.cfg.get("offline_fallback", True))
+        offline_model = str(self.cfg.get("offline_whisper_model", "small"))
 
         def _worker():
             t0 = time.monotonic()
@@ -306,6 +312,9 @@ class DictationController(QObject):
                     wav_bytes=wav_bytes,
                     language=lang,
                     smart_cleanup=smart_clean,
+                    custom_dictionary=custom_dict,
+                    offline_fallback=offline_fb,
+                    offline_whisper_model=offline_model,
                 )
                 elapsed = time.monotonic() - t0
                 log.info("Transcription result (%.2fs): %r", elapsed, text)
@@ -384,6 +393,8 @@ class DictationController(QObject):
             new_cfg = dlg.get_updated_config()
             self.cfg = new_cfg
             save_config(self.cfg)
+
+            set_startup_enabled(bool(self.cfg.get("start_with_windows", False)))
 
             pid = self.cfg.get("active_provider", "groq")
             self.transcriber.configure(pid, get_active_provider_config(self.cfg))
