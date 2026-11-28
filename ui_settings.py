@@ -1,12 +1,14 @@
 import copy
+import ctypes
 import threading
 from typing import Any, Dict, List
 
 import keyboard
 import pyperclip
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -185,8 +187,10 @@ class SettingsDialog(QDialog):
         parent=None,
     ):
         super().__init__(parent)
-        self.setWindowTitle("Dikte Ayarları")
-        self.setMinimumWidth(530)
+        self.setWindowTitle(f"Dikte Ayarları — v{APP_VERSION}")
+        self.setMinimumWidth(540)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.setStyleSheet(DARK_QSS)
 
         self._config = copy.deepcopy(config)
@@ -207,6 +211,50 @@ class SettingsDialog(QDialog):
 
         self._build_ui()
         self._load_provider_fields(self._current_pid)
+        self._center_on_screen()
+
+    def _center_on_screen(self):
+        screen = QApplication.primaryScreen()
+        if not screen:
+            return
+        geo = screen.availableGeometry()
+        self.adjustSize()
+        x = geo.x() + (geo.width() - self.width()) // 2
+        y = geo.y() + (geo.height() - self.height()) // 2
+        self.move(max(geo.x(), x), max(geo.y(), y))
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(20, self._force_bring_to_front)
+
+    def _force_bring_to_front(self):
+        """Reliably bring Settings dialog to foreground even when launched from a WS_EX_NOACTIVATE pill or tray."""
+        try:
+            hwnd = int(self.winId())
+            user32 = ctypes.windll.user32
+            SWP_NOMOVE = 0x0002
+            SWP_NOSIZE = 0x0001
+            SWP_SHOWWINDOW = 0x0040
+            HWND_TOPMOST = -1
+            SW_RESTORE = 9
+
+            user32.ShowWindow(hwnd, SW_RESTORE)
+            user32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
+            # Attach briefly to foreground thread to bypass Windows Foreground Lock cleanly
+            fg_hwnd = user32.GetForegroundWindow()
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+            if fg_tid and fg_tid != cur_tid:
+                user32.AttachThreadInput(fg_tid, cur_tid, True)
+                user32.SetForegroundWindow(hwnd)
+                user32.BringWindowToTop(hwnd)
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
+            else:
+                user32.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        self.raise_()
+        self.activateWindow()
 
     def _build_ui(self):
         root = QVBoxLayout(self)

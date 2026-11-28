@@ -11,6 +11,24 @@ Runs silently in the system tray; tap **`AltGr`** to summon a sleek, non-focus-s
 
 ---
 
+## ⚡ One-Line Silent Install (Windows)
+
+Install silently in the background — **no Python required, no Setup wizard popup**, auto-starts in your system tray:
+
+**PowerShell:**
+```powershell
+iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex
+```
+
+**CMD (Command Prompt):**
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex"
+```
+
+> Prefer manual download? Grab **`Dikte_Setup_vX.Y.Z.exe`** or **`Dikte_Portable_vX.Y.Z.exe`** directly from [GitHub Releases](https://github.com/roiscikk/dikte/releases/latest).
+
+---
+
 ## ✨ Features
 
 - **🚀 Multi-Provider & Offline Fallback Support:**
@@ -33,29 +51,19 @@ Runs silently in the system tray; tap **`AltGr`** to summon a sleek, non-focus-s
 
 ---
 
-## 📦 Installation
+## ⌨️ Controls
 
-### ⚡ One-Line Silent Install (Recommended — No Python, No Wizard)
+| Action | Shortcut / Control |
+|---|---|
+| Start Dictation | `AltGr` (single tap, customizable in Settings) |
+| Finish & Paste | Pause speaking for ~1.8s *(or tap `AltGr` again)* |
+| Cancel Recording | `Esc` or click `×` on the bar |
+| Open Settings & History | Click `⚙` on the bar or right-click the system tray icon |
+| Move Bar | Drag anywhere on the floating pill (position is saved) |
 
-**PowerShell:**
-```powershell
-iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex
-```
+---
 
-**CMD (Command Prompt):**
-```cmd
-powershell -NoProfile -ExecutionPolicy Bypass -Command "iwr -useb https://raw.githubusercontent.com/roiscikk/dikte/main/install.ps1 | iex"
-```
-
-This automatically fetches the latest `Dikte_Setup` from GitHub Releases, installs it silently in the background (no Inno Setup wizard popup), enables Windows Startup, and launches Dikte in your system tray.
-
-### 🖱️ Manual Download (Windows Setup / Portable)
-1. Download **`Dikte_Setup_vX.Y.Z.exe`** (or **`Dikte_Portable_vX.Y.Z.exe`**) from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest).
-2. Run the Setup wizard — installs cleanly without admin rights, adds a Start Menu shortcut, and optionally enables Windows Startup.
-3. On first launch, paste your API key (e.g., [Groq Console](https://console.groq.com/keys), Google Gemini, OpenRouter, or Custom) into **Settings → Sağlayıcı ve API**.
-4. Whenever a new release is published on GitHub, Dikte **automatically downloads and installs the update** in the background.
-
-### 🛠️ Run from Source (Developers)
+## 🛠️ Run from Source & Build (Developers)
 
 ```bash
 git clone https://github.com/roiscikk/dikte.git
@@ -67,28 +75,16 @@ python -m venv .venv
 - **Silent launch (no console window):** Double-click `Dikte_Baslat.vbs`
 - **Console launch:** Double-click `Dikte_Baslat.bat` or run `.\.venv\Scripts\python.exe main.py`
 
-### 🏗️ Build Standalone `.exe` with Nuitka
+### 🏗️ Build Standalone `.exe` & Setup with Nuitka
 
 ```powershell
 pip install nuitka ordered-set zstandard
 python build_nuitka.py
 ```
 
-Outputs `dist/Dikte.exe`. Pushing a version tag (`v*`) automatically builds and publishes `Dikte.exe` via GitHub Actions.
+Outputs `dist/Dikte.dist` (for Inno Setup `installer/dikte_setup.iss`) and `dist/Dikte_Portable_vX.Y.Z.exe`. Pushing a version tag (`v*`) automatically builds and publishes both `Dikte_Setup` and `Dikte_Portable` via GitHub Actions.
 
 > **Security Note:** Your personal API keys are stored locally in `config.json`, which is excluded via `.gitignore`. See `config.example.json` for the template structure.
-
----
-
-## ⌨️ Controls
-
-| Action | Shortcut / Control |
-|---|---|
-| Start Dictation | `AltGr` (single tap, customizable in Settings) |
-| Finish & Paste | Pause speaking for ~1.8s *(or tap `AltGr` again)* |
-| Cancel Recording | `Esc` or click `×` on the bar |
-| Open Settings & History | Click `⚙` on the bar or right-click the system tray icon |
-| Move Bar | Drag anywhere on the floating pill (position is saved) |
 
 ---
 
@@ -104,12 +100,14 @@ dikte/
 ├── ui_pill.py                     # Non-focus-stealing floating microphone pill (PySide6)
 ├── ui_settings.py                 # Settings, multi-provider/key manager, dictionary & history
 ├── startup_manager.py             # Windows HKCU Startup registry integration
-├── updater.py                     # GitHub Releases auto-updater
+├── updater.py                     # GitHub Releases auto-updater (Setup + Portable)
 ├── version.py                     # Semantic version & repository metadata
-├── build_nuitka.py                # Standalone Windows .exe builder using Nuitka
+├── build_nuitka.py                # Nuitka standalone & portable builder
+├── installer/dikte_setup.iss      # Inno Setup Windows installer script
+├── install.ps1                    # One-line silent PowerShell/CMD installer
 ├── config.py                      # Configuration loader / saver
 ├── config.example.json            # Example configuration (no API keys)
-├── .github/workflows/release.yml  # Automated Nuitka Windows build & GitHub Release
+├── .github/workflows/release.yml  # Automated Nuitka + Inno Setup GitHub Release workflow
 ├── Dikte_Baslat.vbs               # Silent one-click launcher
 ├── Dikte_Baslat.bat               # Console launcher
 └── requirements.txt               # Python dependencies
