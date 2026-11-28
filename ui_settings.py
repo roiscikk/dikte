@@ -1,0 +1,450 @@
+import threading
+from typing import Any, Dict, List
+
+import keyboard
+import pyperclip
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from audio_engine import list_input_devices
+from hotkey_manager import format_hotkey_display
+from transcriber import GroqTranscriber
+
+DARK_QSS = """
+QDialog {
+    background-color: #16181f;
+    color: #e8ecf5;
+    font-family: "Segoe UI";
+    font-size: 13px;
+}
+QTabWidget::pane {
+    border: 1px solid #2a2e3d;
+    border-radius: 10px;
+    background-color: #1c1f29;
+    padding: 8px;
+}
+QTabBar::tab {
+    background-color: #16181f;
+    color: #98a2b8;
+    padding: 8px 18px;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    margin-right: 4px;
+    font-weight: 600;
+}
+QTabBar::tab:selected {
+    background-color: #1c1f29;
+    color: #ffffff;
+    border: 1px solid #2a2e3d;
+    border-bottom: none;
+}
+QLabel {
+    color: #d6dceb;
+}
+QLineEdit, QComboBox {
+    background-color: #12141b;
+    color: #f0f4fc;
+    border: 1px solid #2e3446;
+    border-radius: 7px;
+    padding: 7px 10px;
+}
+QLineEdit:focus, QComboBox:focus {
+    border: 1px solid #6366f1;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 24px;
+}
+QComboBox QAbstractItemView {
+    background-color: #181b24;
+    color: #f0f4fc;
+    selection-background-color: #4f46e5;
+    border: 1px solid #2e3446;
+}
+QCheckBox {
+    spacing: 8px;
+    color: #dfe4f2;
+    padding: 3px 0px;
+}
+QCheckBox::indicator {
+    width: 17px;
+    height: 17px;
+    border-radius: 4px;
+    border: 1px solid #3f465e;
+    background-color: #12141b;
+}
+QCheckBox::indicator:checked {
+    background-color: #6366f1;
+    border-color: #6366f1;
+}
+QPushButton {
+    background-color: #272b3a;
+    color: #edf1fa;
+    border: 1px solid #363c52;
+    border-radius: 7px;
+    padding: 7px 14px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: #32374a;
+}
+QPushButton#primaryBtn {
+    background-color: #5b5ff0;
+    border: none;
+    color: #ffffff;
+}
+QPushButton#primaryBtn:hover {
+    background-color: #6c70ff;
+}
+QPushButton#recordBtn {
+    background-color: #2b2440;
+    border: 1px solid #6d55c7;
+    color: #d7c7ff;
+}
+QPushButton#recordBtn:hover {
+    background-color: #382e54;
+}
+QListWidget {
+    background-color: #12141b;
+    border: 1px solid #2a2e3d;
+    border-radius: 8px;
+    padding: 4px;
+    color: #e6ebf5;
+}
+QListWidget::item {
+    padding: 8px;
+    border-bottom: 1px solid #222634;
+    border-radius: 5px;
+}
+QListWidget::item:selected {
+    background-color: #2c3147;
+}
+"""
+
+
+class SettingsDialog(QDialog):
+    """Minimal, modern dark settings & history dialog."""
+
+    _hotkey_captured = Signal(str)
+    _api_test_finished = Signal(bool, str)
+
+    def __init__(
+        self,
+        config: Dict[str, Any],
+        history: List[str],
+        on_pause_hotkey=None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Dikte Ayarları")
+        self.setMinimumWidth(470)
+        self.setStyleSheet(DARK_QSS)
+
+        self._config = dict(config)
+        self._history = list(history)
+        self._on_pause_hotkey = on_pause_hotkey
+        self._capturing_hotkey = False
+        self._hotkey_value = self._config.get("hotkey", "ctrl+alt+space")
+
+        self._hotkey_captured.connect(self._on_hotkey_captured)
+        self._api_test_finished.connect(self._on_api_test_result)
+
+        self._build_ui()
+
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(12)
+
+        header = QLabel("Groq Whisper v3 Sesli Dikte")
+        header.setFont(QFont("Segoe UI", 13, QFont.Bold))
+        header.setStyleSheet("color: #ffffff;")
+        root.addWidget(header)
+
+        tabs = QTabWidget()
+        root.addWidget(tabs)
+
+        # --- TAB 1: Genel & Kısayol ---
+        tab_general = QWidget()
+        lay_g = QVBoxLayout(tab_general)
+        lay_g.setSpacing(10)
+
+        # Hotkey row
+        lay_g.addWidget(QLabel("Kısayol Tuşu:"))
+        hk_row = QHBoxLayout()
+        self.lbl_hotkey = QLineEdit(format_hotkey_display(self._hotkey_value))
+        self.lbl_hotkey.setReadOnly(True)
+        self.btn_record_hk = QPushButton("Kısayol Kaydet")
+        self.btn_record_hk.setObjectName("recordBtn")
+        self.btn_record_hk.clicked.connect(self._start_hotkey_capture)
+        hk_row.addWidget(self.lbl_hotkey, 1)
+        hk_row.addWidget(self.btn_record_hk)
+        lay_g.addLayout(hk_row)
+
+        # Quick presets
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(6)
+        for label, val in [
+            ("AltGr (Önerilen)", "altgr"),
+            ("Alt+X", "alt+x"),
+            ("F8", "f8"),
+            ("Ctrl+Alt+Space", "ctrl+alt+space"),
+        ]:
+            b = QPushButton(label)
+            b.setStyleSheet("padding: 4px 8px; font-size: 11px;")
+            b.clicked.connect(lambda checked=False, v=val: self._set_hotkey(v))
+            preset_row.addWidget(b)
+        lay_g.addLayout(preset_row)
+
+        # Auto-stop silence duration
+        lay_g.addWidget(QLabel("Susunca Otomatik Kapanma:"))
+        self.cmb_autostop = QComboBox()
+        self.cmb_autostop.addItem("1.2 saniye (Çok hızlı)", 1.2)
+        self.cmb_autostop.addItem("1.8 saniye (Önerilen)", 1.8)
+        self.cmb_autostop.addItem("2.5 saniye (Rahat)", 2.5)
+        self.cmb_autostop.addItem("Kapalı (Tekrar kısayola basarak durdur)", 0.0)
+        saved_as = float(self._config.get("auto_stop_silence", 1.8))
+        idx_as = self.cmb_autostop.findData(saved_as)
+        self.cmb_autostop.setCurrentIndex(idx_as if idx_as >= 0 else 1)
+        lay_g.addWidget(self.cmb_autostop)
+
+        # Mode & Language row
+        row_ml = QHBoxLayout()
+        col_mode = QVBoxLayout()
+        col_mode.addWidget(QLabel("Kayıt Modu:"))
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("Bas-Başlat / Bas-Durdur (Toggle)", "toggle")
+        self.cmb_mode.addItem("Basılı Tut-Konuş (Push-to-Talk)", "hold")
+        idx_mode = self.cmb_mode.findData(self._config.get("mode", "toggle"))
+        if idx_mode >= 0:
+            self.cmb_mode.setCurrentIndex(idx_mode)
+        col_mode.addWidget(self.cmb_mode)
+
+        col_lang = QVBoxLayout()
+        col_lang.addWidget(QLabel("Dil:"))
+        self.cmb_lang = QComboBox()
+        self.cmb_lang.addItem("Türkçe (Önerilen)", "tr")
+        self.cmb_lang.addItem("Otomatik Algıla", "auto")
+        self.cmb_lang.addItem("İngilizce", "en")
+        idx_lang = self.cmb_lang.findData(self._config.get("language", "tr"))
+        if idx_lang >= 0:
+            self.cmb_lang.setCurrentIndex(idx_lang)
+        col_lang.addWidget(self.cmb_lang)
+
+        row_ml.addLayout(col_mode, 1)
+        row_ml.addLayout(col_lang, 1)
+        lay_g.addLayout(row_ml)
+
+        # Microphone selector
+        lay_g.addWidget(QLabel("Mikrofon:"))
+        self.cmb_mic = QComboBox()
+        self.cmb_mic.addItem("Varsayılan Sistem Mikrofonu", None)
+        saved_dev = self._config.get("input_device", None)
+        for dev_idx, dev_name in list_input_devices():
+            self.cmb_mic.addItem(dev_name, dev_idx)
+        idx_dev = self.cmb_mic.findData(saved_dev)
+        if idx_dev >= 0:
+            self.cmb_mic.setCurrentIndex(idx_dev)
+        lay_g.addWidget(self.cmb_mic)
+
+        # Separator
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet("color: #2b3042;")
+        lay_g.addWidget(line)
+
+        # Toggles
+        self.chk_noise = QCheckBox("Gürültü ve sessizlik temizleyici (uğultu, dip ses ve sessizlikleri atar)")
+        self.chk_noise.setChecked(bool(self._config.get("noise_reduction", True)))
+        lay_g.addWidget(self.chk_noise)
+
+        self.chk_smart = QCheckBox("Akıllı temizleme (ııı/eee dolgu seslerini, kekelemeyi ve noktalamayı düzeltir)")
+        self.chk_smart.setChecked(bool(self._config.get("smart_cleanup", True)))
+        lay_g.addWidget(self.chk_smart)
+
+        self.chk_sounds = QCheckBox("Başlat / durdur ses efekti")
+        self.chk_sounds.setChecked(bool(self._config.get("sound_effects", True)))
+        lay_g.addWidget(self.chk_sounds)
+
+        self.chk_autohide = QCheckBox("Yazdıktan sonra mikrofon çubuğunu otomatik gizle (kısayolla tekrar açılır)")
+        self.chk_autohide.setChecked(bool(self._config.get("auto_hide", False)))
+        lay_g.addWidget(self.chk_autohide)
+
+        self.chk_space = QCheckBox("Yazdırılan cümlenin sonuna boşluk ekle")
+        self.chk_space.setChecked(bool(self._config.get("add_trailing_space", True)))
+        lay_g.addWidget(self.chk_space)
+
+        tabs.addTab(tab_general, "Genel ve Ses")
+
+        # --- TAB 2: Groq API ---
+        tab_api = QWidget()
+        lay_a = QVBoxLayout(tab_api)
+        lay_a.setSpacing(10)
+
+        lay_a.addWidget(QLabel("Groq API Anahtarı:"))
+        key_row = QHBoxLayout()
+        self.txt_api = QLineEdit(self._config.get("api_key", ""))
+        self.txt_api.setEchoMode(QLineEdit.Password)
+        self.btn_show_key = QPushButton("Göster")
+        self.btn_show_key.clicked.connect(self._toggle_key_visibility)
+        key_row.addWidget(self.txt_api, 1)
+        key_row.addWidget(self.btn_show_key)
+        lay_a.addLayout(key_row)
+
+        lay_a.addWidget(QLabel("Whisper Modeli:"))
+        self.cmb_model = QComboBox()
+        self.cmb_model.addItem("whisper-large-v3 (En yüksek doğruluk)", "whisper-large-v3")
+        self.cmb_model.addItem("whisper-large-v3-turbo (Ultra hızlı)", "whisper-large-v3-turbo")
+        idx_mod = self.cmb_model.findData(self._config.get("model", "whisper-large-v3"))
+        if idx_mod >= 0:
+            self.cmb_model.setCurrentIndex(idx_mod)
+        lay_a.addWidget(self.cmb_model)
+
+        test_row = QHBoxLayout()
+        self.btn_test_api = QPushButton("Groq Bağlantısını Test Et")
+        self.btn_test_api.clicked.connect(self._test_api)
+        self.lbl_api_status = QLabel("")
+        self.lbl_api_status.setWordWrap(True)
+        test_row.addWidget(self.btn_test_api)
+        test_row.addWidget(self.lbl_api_status, 1)
+        lay_a.addLayout(test_row)
+        lay_a.addStretch(1)
+
+        tabs.addTab(tab_api, "Groq API")
+
+        # --- TAB 3: Geçmiş ---
+        tab_hist = QWidget()
+        lay_h = QVBoxLayout(tab_hist)
+        lay_h.setSpacing(8)
+        lay_h.addWidget(QLabel("Son dikte edilen metinler (kopyalamak için çift tıklayın):"))
+        self.lst_history = QListWidget()
+        for item_text in self._history:
+            self.lst_history.addItem(QListWidgetItem(item_text))
+        self.lst_history.itemDoubleClicked.connect(self._copy_history_item)
+        lay_h.addWidget(self.lst_history, 1)
+
+        h_btn_row = QHBoxLayout()
+        self.lbl_copy_status = QLabel("")
+        btn_copy = QPushButton("Seçili Metni Kopyala")
+        btn_copy.clicked.connect(self._copy_selected_history)
+        h_btn_row.addWidget(self.lbl_copy_status, 1)
+        h_btn_row.addWidget(btn_copy)
+        lay_h.addLayout(h_btn_row)
+
+        tabs.addTab(tab_hist, f"Geçmiş ({len(self._history)})")
+
+        # Bottom Save / Cancel buttons
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        btn_cancel = QPushButton("İptal")
+        btn_cancel.clicked.connect(self.reject)
+        btn_save = QPushButton("Kaydet")
+        btn_save.setObjectName("primaryBtn")
+        btn_save.clicked.connect(self.accept)
+        bottom.addWidget(btn_cancel)
+        bottom.addWidget(btn_save)
+        root.addLayout(bottom)
+
+    def _toggle_key_visibility(self):
+        if self.txt_api.echoMode() == QLineEdit.Password:
+            self.txt_api.setEchoMode(QLineEdit.Normal)
+            self.btn_show_key.setText("Gizle")
+        else:
+            self.txt_api.setEchoMode(QLineEdit.Password)
+            self.btn_show_key.setText("Göster")
+
+    def _set_hotkey(self, combo: str):
+        self._hotkey_value = combo.strip().lower()
+        self.lbl_hotkey.setText(format_hotkey_display(self._hotkey_value))
+
+    def _start_hotkey_capture(self):
+        if self._capturing_hotkey:
+            return
+        self._capturing_hotkey = True
+        if self._on_pause_hotkey:
+            self._on_pause_hotkey(True)
+        self.btn_record_hk.setText("Tuşlara basın...")
+        self.btn_record_hk.setEnabled(False)
+
+        def _capture_worker():
+            try:
+                combo = keyboard.read_hotkey(suppress=False)
+                self._hotkey_captured.emit(combo)
+            except Exception:
+                self._hotkey_captured.emit("")
+
+        threading.Thread(target=_capture_worker, daemon=True).start()
+
+    def _on_hotkey_captured(self, combo: str):
+        self._capturing_hotkey = False
+        if self._on_pause_hotkey:
+            self._on_pause_hotkey(False)
+        self.btn_record_hk.setText("Kısayol Kaydet")
+        self.btn_record_hk.setEnabled(True)
+        if combo and combo.lower() != "esc":
+            self._set_hotkey(combo)
+
+    def _test_api(self):
+        key = self.txt_api.text().strip()
+        self.btn_test_api.setEnabled(False)
+        self.lbl_api_status.setText("Test ediliyor...")
+        self.lbl_api_status.setStyleSheet("color: #93c5fd;")
+
+        def _worker():
+            tr = GroqTranscriber(key)
+            ok, msg = tr.test_connection()
+            self._api_test_finished.emit(ok, msg)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_api_test_result(self, ok: bool, msg: str):
+        self.btn_test_api.setEnabled(True)
+        self.lbl_api_status.setText(msg)
+        self.lbl_api_status.setStyleSheet("color: #4ade80;" if ok else "color: #f87171;")
+
+    def _copy_history_item(self, item: QListWidgetItem):
+        if item:
+            pyperclip.copy(item.text())
+            self.lbl_copy_status.setText("✓ Panoya kopyalandı")
+            self.lbl_copy_status.setStyleSheet("color: #4ade80;")
+
+    def _copy_selected_history(self):
+        item = self.lst_history.currentItem()
+        if item:
+            self._copy_history_item(item)
+
+    def get_updated_config(self) -> Dict[str, Any]:
+        cfg = dict(self._config)
+        cfg["api_key"] = self.txt_api.text().strip()
+        cfg["model"] = self.cmb_model.currentData()
+        cfg["language"] = self.cmb_lang.currentData()
+        cfg["hotkey"] = self._hotkey_value
+        cfg["auto_stop_silence"] = float(self.cmb_autostop.currentData())
+        cfg["mode"] = self.cmb_mode.currentData()
+        cfg["input_device"] = self.cmb_mic.currentData()
+        cfg["noise_reduction"] = self.chk_noise.isChecked()
+        cfg["smart_cleanup"] = self.chk_smart.isChecked()
+        cfg["sound_effects"] = self.chk_sounds.isChecked()
+        cfg["auto_hide"] = self.chk_autohide.isChecked()
+        cfg["add_trailing_space"] = self.chk_space.isChecked()
+        return cfg
+
+    def closeEvent(self, event):
+        if self._capturing_hotkey and self._on_pause_hotkey:
+            self._on_pause_hotkey(False)
+        super().closeEvent(event)
