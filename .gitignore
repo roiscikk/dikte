@@ -1,5 +1,17 @@
-﻿.venv/
+﻿# Kişisel API anahtarlarını içeren yerel ayar dosyası (GitHub'a yüklenmez!)
+config.json
+
+# Loglar ve geçici dosyalar
+dikte.log
+*.log
+
+# Python sanal ortamı ve önbellek
+.venv/
+venv/
 __pycache__/
 *.py[cod]
-dikte.log
-config.json
+*$py.class
+.pytest_cache/
+dist/
+build/
+*.spec

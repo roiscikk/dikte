@@ -1,3 +1,4 @@
+import copy
 import threading
 from typing import Any, Dict, List
 
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from audio_engine import list_input_devices
 from hotkey_manager import format_hotkey_display
-from transcriber import GroqTranscriber
+from transcriber import MultiProviderTranscriber
 
 DARK_QSS = """
 QDialog {
@@ -119,6 +120,14 @@ QPushButton#recordBtn {
 QPushButton#recordBtn:hover {
     background-color: #382e54;
 }
+QPushButton#dangerBtn {
+    background-color: #3a2027;
+    border: 1px solid #7f2f3f;
+    color: #fca5a5;
+}
+QPushButton#dangerBtn:hover {
+    background-color: #4f2832;
+}
 QListWidget {
     background-color: #12141b;
     border: 1px solid #2a2e3d;
@@ -127,7 +136,7 @@ QListWidget {
     color: #e6ebf5;
 }
 QListWidget::item {
-    padding: 8px;
+    padding: 7px 8px;
     border-bottom: 1px solid #222634;
     border-radius: 5px;
 }
@@ -136,9 +145,18 @@ QListWidget::item:selected {
 }
 """
 
+PROVIDER_ORDER = ["groq", "google", "openrouter", "custom"]
+
+
+def _mask_key(k: str) -> str:
+    s = k.strip()
+    if len(s) <= 10:
+        return "•" * len(s)
+    return f"{s[:7]}••••••••{s[-4:]}"
+
 
 class SettingsDialog(QDialog):
-    """Minimal, modern dark settings & history dialog."""
+    """Minimal, modern dark settings dialog with multi-provider & multi-API-key support."""
 
     _hotkey_captured = Signal(str)
     _api_test_finished = Signal(bool, str)
@@ -152,26 +170,32 @@ class SettingsDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Dikte Ayarları")
-        self.setMinimumWidth(470)
+        self.setMinimumWidth(510)
         self.setStyleSheet(DARK_QSS)
 
-        self._config = dict(config)
+        self._config = copy.deepcopy(config)
+        self._providers = copy.deepcopy(self._config.get("providers", {}))
+        self._current_pid = self._config.get("active_provider", "groq")
+        if self._current_pid not in self._providers:
+            self._current_pid = "groq"
+
         self._history = list(history)
         self._on_pause_hotkey = on_pause_hotkey
         self._capturing_hotkey = False
-        self._hotkey_value = self._config.get("hotkey", "ctrl+alt+space")
+        self._hotkey_value = self._config.get("hotkey", "altgr")
 
         self._hotkey_captured.connect(self._on_hotkey_captured)
         self._api_test_finished.connect(self._on_api_test_result)
 
         self._build_ui()
+        self._load_provider_fields(self._current_pid)
 
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        header = QLabel("Groq Whisper v3 Sesli Dikte")
+        header = QLabel("Dikte Ayarları")
         header.setFont(QFont("Segoe UI", 13, QFont.Bold))
         header.setStyleSheet("color: #ffffff;")
         root.addWidget(header)
@@ -179,12 +203,11 @@ class SettingsDialog(QDialog):
         tabs = QTabWidget()
         root.addWidget(tabs)
 
-        # --- TAB 1: Genel & Kısayol ---
+        # --- TAB 1: Genel ve Kısayol ---
         tab_general = QWidget()
         lay_g = QVBoxLayout(tab_general)
-        lay_g.setSpacing(10)
+        lay_g.setSpacing(9)
 
-        # Hotkey row
         lay_g.addWidget(QLabel("Kısayol Tuşu:"))
         hk_row = QHBoxLayout()
         self.lbl_hotkey = QLineEdit(format_hotkey_display(self._hotkey_value))
@@ -196,7 +219,6 @@ class SettingsDialog(QDialog):
         hk_row.addWidget(self.btn_record_hk)
         lay_g.addLayout(hk_row)
 
-        # Quick presets
         preset_row = QHBoxLayout()
         preset_row.setSpacing(6)
         for label, val in [
@@ -211,7 +233,6 @@ class SettingsDialog(QDialog):
             preset_row.addWidget(b)
         lay_g.addLayout(preset_row)
 
-        # Auto-stop silence duration
         lay_g.addWidget(QLabel("Susunca Otomatik Kapanma:"))
         self.cmb_autostop = QComboBox()
         self.cmb_autostop.addItem("1.2 saniye (Çok hızlı)", 1.2)
@@ -223,13 +244,12 @@ class SettingsDialog(QDialog):
         self.cmb_autostop.setCurrentIndex(idx_as if idx_as >= 0 else 1)
         lay_g.addWidget(self.cmb_autostop)
 
-        # Mode & Language row
         row_ml = QHBoxLayout()
         col_mode = QVBoxLayout()
         col_mode.addWidget(QLabel("Kayıt Modu:"))
         self.cmb_mode = QComboBox()
-        self.cmb_mode.addItem("Bas-Başlat / Bas-Durdur (Toggle)", "toggle")
-        self.cmb_mode.addItem("Basılı Tut-Konuş (Push-to-Talk)", "hold")
+        self.cmb_mode.addItem("Tek Basış (Aç/Kapat)", "toggle")
+        self.cmb_mode.addItem("Basılı Tut-Konuş", "hold")
         idx_mode = self.cmb_mode.findData(self._config.get("mode", "toggle"))
         if idx_mode >= 0:
             self.cmb_mode.setCurrentIndex(idx_mode)
@@ -250,7 +270,6 @@ class SettingsDialog(QDialog):
         row_ml.addLayout(col_lang, 1)
         lay_g.addLayout(row_ml)
 
-        # Microphone selector
         lay_g.addWidget(QLabel("Mikrofon:"))
         self.cmb_mic = QComboBox()
         self.cmb_mic.addItem("Varsayılan Sistem Mikrofonu", None)
@@ -262,18 +281,16 @@ class SettingsDialog(QDialog):
             self.cmb_mic.setCurrentIndex(idx_dev)
         lay_g.addWidget(self.cmb_mic)
 
-        # Separator
         line = QFrame()
         line.setFrameShape(QFrame.HLine)
         line.setStyleSheet("color: #2b3042;")
         lay_g.addWidget(line)
 
-        # Toggles
-        self.chk_noise = QCheckBox("Gürültü ve sessizlik temizleyici (uğultu, dip ses ve sessizlikleri atar)")
+        self.chk_noise = QCheckBox("Gürültü ve sessizlik temizleyici (uğultu ve dip sesleri atar)")
         self.chk_noise.setChecked(bool(self._config.get("noise_reduction", True)))
         lay_g.addWidget(self.chk_noise)
 
-        self.chk_smart = QCheckBox("Akıllı temizleme (ııı/eee dolgu seslerini, kekelemeyi ve noktalamayı düzeltir)")
+        self.chk_smart = QCheckBox("Akıllı metin temizleme (ııı/eee dolgu seslerini ve noktalamayı düzeltir)")
         self.chk_smart.setChecked(bool(self._config.get("smart_cleanup", True)))
         lay_g.addWidget(self.chk_smart)
 
@@ -281,51 +298,84 @@ class SettingsDialog(QDialog):
         self.chk_sounds.setChecked(bool(self._config.get("sound_effects", True)))
         lay_g.addWidget(self.chk_sounds)
 
-        self.chk_autohide = QCheckBox("Yazdıktan sonra mikrofon çubuğunu otomatik gizle (kısayolla tekrar açılır)")
-        self.chk_autohide.setChecked(bool(self._config.get("auto_hide", False)))
+        self.chk_autohide = QCheckBox("Arka planda gizli çalış (sadece kısayola basınca mikrofon çıksın)")
+        self.chk_autohide.setChecked(bool(self._config.get("auto_hide", True)))
         lay_g.addWidget(self.chk_autohide)
 
         self.chk_space = QCheckBox("Yazdırılan cümlenin sonuna boşluk ekle")
         self.chk_space.setChecked(bool(self._config.get("add_trailing_space", True)))
         lay_g.addWidget(self.chk_space)
 
-        tabs.addTab(tab_general, "Genel ve Ses")
+        tabs.addTab(tab_general, "Genel ve Kısayol")
 
-        # --- TAB 2: Groq API ---
+        # --- TAB 2: Sağlayıcı ve API ---
         tab_api = QWidget()
         lay_a = QVBoxLayout(tab_api)
-        lay_a.setSpacing(10)
+        lay_a.setSpacing(9)
 
-        lay_a.addWidget(QLabel("Groq API Anahtarı:"))
-        key_row = QHBoxLayout()
-        self.txt_api = QLineEdit(self._config.get("api_key", ""))
-        self.txt_api.setEchoMode(QLineEdit.Password)
-        self.btn_show_key = QPushButton("Göster")
-        self.btn_show_key.clicked.connect(self._toggle_key_visibility)
-        key_row.addWidget(self.txt_api, 1)
-        key_row.addWidget(self.btn_show_key)
-        lay_a.addLayout(key_row)
+        lay_a.addWidget(QLabel("Aktif Sağlayıcı:"))
+        self.cmb_provider = QComboBox()
+        for pid in PROVIDER_ORDER:
+            if pid in self._providers:
+                self.cmb_provider.addItem(self._providers[pid].get("name", pid), pid)
+        for pid, pdata in self._providers.items():
+            if pid not in PROVIDER_ORDER:
+                self.cmb_provider.addItem(pdata.get("name", pid), pid)
+        idx_prov = self.cmb_provider.findData(self._current_pid)
+        if idx_prov >= 0:
+            self.cmb_provider.setCurrentIndex(idx_prov)
+        self.cmb_provider.currentIndexChanged.connect(self._on_provider_changed)
+        lay_a.addWidget(self.cmb_provider)
 
-        lay_a.addWidget(QLabel("Whisper Modeli:"))
+        # Model (editable so user can pick preset or type custom model ID)
+        lay_a.addWidget(QLabel("Model (hazır seçebilir veya elle yazabilirsiniz):"))
         self.cmb_model = QComboBox()
-        self.cmb_model.addItem("whisper-large-v3 (En yüksek doğruluk)", "whisper-large-v3")
-        self.cmb_model.addItem("whisper-large-v3-turbo (Ultra hızlı)", "whisper-large-v3-turbo")
-        idx_mod = self.cmb_model.findData(self._config.get("model", "whisper-large-v3"))
-        if idx_mod >= 0:
-            self.cmb_model.setCurrentIndex(idx_mod)
+        self.cmb_model.setEditable(True)
         lay_a.addWidget(self.cmb_model)
 
-        test_row = QHBoxLayout()
-        self.btn_test_api = QPushButton("Groq Bağlantısını Test Et")
+        # Base URL (editable for Custom / proxies)
+        self.lbl_base_url = QLabel("Base URL (Özel sunucu / API adresi):")
+        self.txt_base_url = QLineEdit()
+        self.txt_base_url.setPlaceholderText("https://api.openai.com/v1")
+        lay_a.addWidget(self.lbl_base_url)
+        lay_a.addWidget(self.txt_base_url)
+
+        # Multi-API-Key Manager
+        lay_a.addWidget(QLabel("API Anahtarları (birden fazla eklerseniz limit dolunca otomatik sıradakine geçer):"))
+        add_key_row = QHBoxLayout()
+        self.txt_new_key = QLineEdit()
+        self.txt_new_key.setEchoMode(QLineEdit.Password)
+        self.txt_new_key.setPlaceholderText("Yeni API anahtarını buraya yapıştırın...")
+        self.btn_toggle_eye = QPushButton("Göster")
+        self.btn_toggle_eye.clicked.connect(self._toggle_key_visibility)
+        self.btn_add_key = QPushButton("+ Ekle")
+        self.btn_add_key.setObjectName("primaryBtn")
+        self.btn_add_key.clicked.connect(self._add_api_key)
+        add_key_row.addWidget(self.txt_new_key, 1)
+        add_key_row.addWidget(self.btn_toggle_eye)
+        add_key_row.addWidget(self.btn_add_key)
+        lay_a.addLayout(add_key_row)
+
+        self.lst_keys = QListWidget()
+        self.lst_keys.setMaximumHeight(110)
+        lay_a.addWidget(self.lst_keys)
+
+        key_actions = QHBoxLayout()
+        self.btn_del_key = QPushButton("Seçili Anahtarı Sil")
+        self.btn_del_key.setObjectName("dangerBtn")
+        self.btn_del_key.clicked.connect(self._delete_selected_key)
+        self.btn_test_api = QPushButton("Bağlantıyı Test Et")
         self.btn_test_api.clicked.connect(self._test_api)
+        key_actions.addWidget(self.btn_del_key)
+        key_actions.addStretch(1)
+        key_actions.addWidget(self.btn_test_api)
+        lay_a.addLayout(key_actions)
+
         self.lbl_api_status = QLabel("")
         self.lbl_api_status.setWordWrap(True)
-        test_row.addWidget(self.btn_test_api)
-        test_row.addWidget(self.lbl_api_status, 1)
-        lay_a.addLayout(test_row)
-        lay_a.addStretch(1)
+        lay_a.addWidget(self.lbl_api_status)
 
-        tabs.addTab(tab_api, "Groq API")
+        tabs.addTab(tab_api, "Sağlayıcı ve API")
 
         # --- TAB 3: Geçmiş ---
         tab_hist = QWidget()
@@ -348,7 +398,7 @@ class SettingsDialog(QDialog):
 
         tabs.addTab(tab_hist, f"Geçmiş ({len(self._history)})")
 
-        # Bottom Save / Cancel buttons
+        # Bottom Save / Cancel
         bottom = QHBoxLayout()
         bottom.addStretch(1)
         btn_cancel = QPushButton("İptal")
@@ -360,13 +410,82 @@ class SettingsDialog(QDialog):
         bottom.addWidget(btn_save)
         root.addLayout(bottom)
 
+    def _save_current_provider_fields(self):
+        pdata = self._providers.get(self._current_pid)
+        if not pdata:
+            return
+        pdata["model"] = self.cmb_model.currentText().strip()
+        pdata["base_url"] = self.txt_base_url.text().strip()
+
+    def _load_provider_fields(self, pid: str):
+        self._current_pid = pid
+        pdata = self._providers.get(pid, {})
+
+        self.cmb_model.blockSignals(True)
+        self.cmb_model.clear()
+        presets = list(pdata.get("preset_models", []))
+        cur_model = (pdata.get("model") or "").strip()
+        if cur_model and cur_model not in presets:
+            presets.insert(0, cur_model)
+        for m in presets:
+            self.cmb_model.addItem(m)
+        if cur_model:
+            self.cmb_model.setCurrentText(cur_model)
+        self.cmb_model.blockSignals(False)
+
+        self.txt_base_url.setText(pdata.get("base_url", ""))
+        is_custom = pid == "custom"
+        self.txt_base_url.setReadOnly(not is_custom)
+        self.txt_base_url.setStyleSheet(
+            "" if is_custom else "color: #8c96ad; background-color: #141720;"
+        )
+
+        self._refresh_keys_list()
+        self.lbl_api_status.setText("")
+
+    def _on_provider_changed(self):
+        self._save_current_provider_fields()
+        new_pid = self.cmb_provider.currentData()
+        if new_pid:
+            self._load_provider_fields(new_pid)
+
+    def _refresh_keys_list(self):
+        self.lst_keys.clear()
+        keys = self._providers.get(self._current_pid, {}).get("api_keys", [])
+        for i, k in enumerate(keys, 1):
+            item = QListWidgetItem(f"{i}.  {_mask_key(k)}")
+            item.setData(Qt.UserRole, k)
+            self.lst_keys.addItem(item)
+
+    def _add_api_key(self):
+        new_k = self.txt_new_key.text().strip()
+        if not new_k:
+            return
+        pdata = self._providers.setdefault(self._current_pid, {})
+        keys = pdata.setdefault("api_keys", [])
+        if new_k not in keys:
+            keys.append(new_k)
+        self.txt_new_key.clear()
+        self._refresh_keys_list()
+        self.lbl_api_status.setText(f"✓ Anahtar eklendi (Toplam {len(keys)} anahtar)")
+        self.lbl_api_status.setStyleSheet("color: #4ade80;")
+
+    def _delete_selected_key(self):
+        row = self.lst_keys.currentRow()
+        if row < 0:
+            return
+        keys = self._providers.get(self._current_pid, {}).get("api_keys", [])
+        if 0 <= row < len(keys):
+            keys.pop(row)
+            self._refresh_keys_list()
+
     def _toggle_key_visibility(self):
-        if self.txt_api.echoMode() == QLineEdit.Password:
-            self.txt_api.setEchoMode(QLineEdit.Normal)
-            self.btn_show_key.setText("Gizle")
+        if self.txt_new_key.echoMode() == QLineEdit.Password:
+            self.txt_new_key.setEchoMode(QLineEdit.Normal)
+            self.btn_toggle_eye.setText("Gizle")
         else:
-            self.txt_api.setEchoMode(QLineEdit.Password)
-            self.btn_show_key.setText("Göster")
+            self.txt_new_key.setEchoMode(QLineEdit.Password)
+            self.btn_toggle_eye.setText("Göster")
 
     def _set_hotkey(self, combo: str):
         self._hotkey_value = combo.strip().lower()
@@ -397,17 +516,31 @@ class SettingsDialog(QDialog):
         self.btn_record_hk.setText("Kısayol Kaydet")
         self.btn_record_hk.setEnabled(True)
         if combo and combo.lower() != "esc":
-            self._set_hotkey(combo)
+            low = combo.strip().lower()
+            if low in ("right alt", "alt gr"):
+                low = "altgr"
+            self._set_hotkey(low)
 
     def _test_api(self):
-        key = self.txt_api.text().strip()
+        self._save_current_provider_fields()
+        # If user typed a key in the input box without clicking "+ Ekle", include it for test
+        pending_key = self.txt_new_key.text().strip()
+        if pending_key:
+            self._add_api_key()
+
+        pid = self._current_pid
+        pdata = copy.deepcopy(self._providers.get(pid, {}))
         self.btn_test_api.setEnabled(False)
-        self.lbl_api_status.setText("Test ediliyor...")
+        self.lbl_api_status.setText("Bağlantı test ediliyor...")
         self.lbl_api_status.setStyleSheet("color: #93c5fd;")
 
         def _worker():
-            tr = GroqTranscriber(key)
-            ok, msg = tr.test_connection()
+            tr = MultiProviderTranscriber(pid, pdata)
+            ok, msg = tr.test_connection(
+                provider_id=pid,
+                base_url=pdata.get("base_url"),
+                model=pdata.get("model"),
+            )
             self._api_test_finished.emit(ok, msg)
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -429,9 +562,14 @@ class SettingsDialog(QDialog):
             self._copy_history_item(item)
 
     def get_updated_config(self) -> Dict[str, Any]:
-        cfg = dict(self._config)
-        cfg["api_key"] = self.txt_api.text().strip()
-        cfg["model"] = self.cmb_model.currentData()
+        # Save any key still sitting in the input box
+        if self.txt_new_key.text().strip():
+            self._add_api_key()
+        self._save_current_provider_fields()
+
+        cfg = copy.deepcopy(self._config)
+        cfg["active_provider"] = self._current_pid
+        cfg["providers"] = copy.deepcopy(self._providers)
         cfg["language"] = self.cmb_lang.currentData()
         cfg["hotkey"] = self._hotkey_value
         cfg["auto_stop_silence"] = float(self.cmb_autostop.currentData())

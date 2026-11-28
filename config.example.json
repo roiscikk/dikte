@@ -1,0 +1,61 @@
+{
+  "active_provider": "groq",
+  "providers": {
+    "groq": {
+      "name": "Groq",
+      "api_keys": [],
+      "model": "whisper-large-v3",
+      "cleanup_model": "qwen/qwen3.8-27b",
+      "base_url": "https://api.groq.com/openai/v1",
+      "preset_models": [
+        "whisper-large-v3",
+        "whisper-large-v3-turbo"
+      ]
+    },
+    "google": {
+      "name": "Google Gemini",
+      "api_keys": [],
+      "model": "gemini-2.5-flash",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "preset_models": [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.5-pro"
+      ]
+    },
+    "openrouter": {
+      "name": "OpenRouter",
+      "api_keys": [],
+      "model": "google/gemini-2.5-flash",
+      "base_url": "https://openrouter.ai/api/v1",
+      "preset_models": [
+        "google/gemini-2.5-flash",
+        "google/gemini-2.0-flash-001",
+        "openai/gpt-4o-mini-audio-preview"
+      ]
+    },
+    "custom": {
+      "name": "Özel (Custom OpenAI Uyumlu)",
+      "api_keys": [],
+      "model": "whisper-1",
+      "base_url": "https://api.openai.com/v1",
+      "preset_models": [
+        "whisper-1",
+        "whisper-large-v3"
+      ]
+    }
+  },
+  "language": "tr",
+  "hotkey": "altgr",
+  "mode": "toggle",
+  "auto_stop_silence": 1.8,
+  "noise_reduction": true,
+  "smart_cleanup": true,
+  "auto_paste": true,
+  "add_trailing_space": true,
+  "sound_effects": true,
+  "auto_hide": true,
+  "input_device": null,
+  "window_x": null,
+  "window_y": null
+}

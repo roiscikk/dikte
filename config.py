@@ -1,19 +1,65 @@
+import copy
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "config.json"
 
+DEFAULT_PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "groq": {
+        "name": "Groq",
+        "api_keys": [],
+        "model": "whisper-large-v3",
+        "cleanup_model": "qwen/qwen3.8-27b",
+        "base_url": "https://api.groq.com/openai/v1",
+        "preset_models": [
+            "whisper-large-v3",
+            "whisper-large-v3-turbo",
+        ],
+    },
+    "google": {
+        "name": "Google Gemini",
+        "api_keys": [],
+        "model": "gemini-2.5-flash",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "preset_models": [
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-2.5-pro",
+        ],
+    },
+    "openrouter": {
+        "name": "OpenRouter",
+        "api_keys": [],
+        "model": "google/gemini-2.5-flash",
+        "base_url": "https://openrouter.ai/api/v1",
+        "preset_models": [
+            "google/gemini-2.5-flash",
+            "google/gemini-2.0-flash-001",
+            "openai/gpt-4o-mini-audio-preview",
+        ],
+    },
+    "custom": {
+        "name": "Özel (Custom OpenAI Uyumlu)",
+        "api_keys": [],
+        "model": "whisper-1",
+        "base_url": "https://api.openai.com/v1",
+        "preset_models": [
+            "whisper-1",
+            "whisper-large-v3",
+        ],
+    },
+}
+
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "api_key": "",
-    "model": "whisper-large-v3",
-    "cleanup_model": "qwen/qwen3.8-27b",
+    "active_provider": "groq",
+    "providers": DEFAULT_PROVIDERS,
     "language": "tr",
     "hotkey": "altgr",
     "mode": "toggle",  # "toggle" or "hold"
-    "auto_stop_silence": 1.8,  # seconds of silence after speaking to auto-stop (0 = off)
+    "auto_stop_silence": 1.8,
     "noise_reduction": True,
     "smart_cleanup": True,
     "auto_paste": True,
@@ -26,24 +72,81 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 }
 
 
+def _merge_providers(saved_providers: Any) -> Dict[str, Dict[str, Any]]:
+    merged = copy.deepcopy(DEFAULT_PROVIDERS)
+    if isinstance(saved_providers, dict):
+        for pid, pdata in saved_providers.items():
+            if not isinstance(pdata, dict):
+                continue
+            if pid in merged:
+                merged[pid].update(pdata)
+                # Keep preset_models intact
+                if not merged[pid].get("preset_models"):
+                    merged[pid]["preset_models"] = list(DEFAULT_PROVIDERS[pid]["preset_models"])
+            else:
+                merged[pid] = dict(pdata)
+            # Normalize api_keys to clean list of non-empty strings
+            keys = merged[pid].get("api_keys", [])
+            if isinstance(keys, str):
+                keys = [keys] if keys.strip() else []
+            merged[pid]["api_keys"] = [k.strip() for k in keys if isinstance(k, str) and k.strip()]
+    return merged
+
+
 def load_config() -> Dict[str, Any]:
-    cfg = dict(DEFAULT_CONFIG)
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
     if CONFIG_PATH.exists():
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 saved = json.load(f)
             if isinstance(saved, dict):
-                cfg.update(saved)
+                legacy_key = (saved.get("api_key") or "").strip()
+                legacy_model = saved.get("model")
+                legacy_cleanup = saved.get("cleanup_model")
+
+                for k, v in saved.items():
+                    if k != "providers":
+                        cfg[k] = v
+
+                cfg["providers"] = _merge_providers(saved.get("providers"))
+
+                # Migrate legacy single Groq api_key if present
+                if legacy_key and legacy_key not in cfg["providers"]["groq"]["api_keys"]:
+                    cfg["providers"]["groq"]["api_keys"].insert(0, legacy_key)
+                if legacy_model and "providers" not in saved:
+                    cfg["providers"]["groq"]["model"] = legacy_model
+                if legacy_cleanup and "providers" not in saved:
+                    cfg["providers"]["groq"]["cleanup_model"] = legacy_cleanup
         except Exception:
             pass
-    # Also allow env override if api_key is empty
-    if not cfg.get("api_key"):
-        cfg["api_key"] = os.environ.get("GROQ_API_KEY", "")
+
+    # Optional environment variable fallback for Groq
+    env_groq = os.environ.get("GROQ_API_KEY", "").strip()
+    if env_groq and not cfg["providers"]["groq"]["api_keys"]:
+        cfg["providers"]["groq"]["api_keys"].append(env_groq)
+
+    if cfg.get("active_provider") not in cfg["providers"]:
+        cfg["active_provider"] = "groq"
+
     return cfg
 
 
+def get_active_provider_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    pid = cfg.get("active_provider", "groq")
+    providers = cfg.get("providers", {})
+    return providers.get(pid, providers.get("groq", copy.deepcopy(DEFAULT_PROVIDERS["groq"])))
+
+
+def get_active_api_keys(cfg: Dict[str, Any]) -> List[str]:
+    p = get_active_provider_config(cfg)
+    return [k.strip() for k in p.get("api_keys", []) if isinstance(k, str) and k.strip()]
+
+
 def save_config(cfg: Dict[str, Any]) -> None:
-    merged = dict(DEFAULT_CONFIG)
-    merged.update(cfg)
+    merged = copy.deepcopy(DEFAULT_CONFIG)
+    for k, v in cfg.items():
+        if k not in ("providers", "api_key", "model", "cleanup_model"):
+            merged[k] = v
+    merged["providers"] = _merge_providers(cfg.get("providers"))
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(merged, f, indent=2, ensure_ascii=False)

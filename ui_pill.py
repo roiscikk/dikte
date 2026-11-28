@@ -50,7 +50,7 @@ class FloatingDictationPill(QWidget):
         self.setMouseTracking(True)
 
         self._margin = 10
-        self._pill_w = 268
+        self._pill_w = 294
         self._pill_h = 52
         self.setFixedSize(self._pill_w + self._margin * 2, self._pill_h + self._margin * 2)
 
@@ -172,9 +172,8 @@ class FloatingDictationPill(QWidget):
             return "mic"
         if self._rect_close.contains(pos):
             return "close"
-        if self._state not in (self.STATE_LISTENING, self.STATE_TRANSCRIBING):
-            if self._rect_settings.contains(pos):
-                return "settings"
+        if self._rect_settings.contains(pos):
+            return "settings"
         return None
 
     def mouseMoveEvent(self, event):
@@ -292,9 +291,8 @@ class FloatingDictationPill(QWidget):
         else:
             self._draw_idle_info(p)
 
-        # Right minimal controls (NO AI sparkle icon!)
-        if self._state not in (self.STATE_LISTENING, self.STATE_TRANSCRIBING):
-            self._draw_settings_button(p)
+        # Right minimal controls: Settings gear ALWAYS visible + Close/Cancel
+        self._draw_settings_button(p)
         self._draw_close_button(p)
 
     def _draw_mic_glyph(self, p: QPainter, cx: float, cy: float, color: QColor):
