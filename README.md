@@ -1,5 +1,11 @@
 # Dikte
 
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)
+![UI](https://img.shields.io/badge/UI-PySide6-41CD52?logo=qt&logoColor=white)
+![Providers](https://img.shields.io/badge/Providers-Groq%20%7C%20Gemini%20%7C%20OpenRouter%20%7C%20Local%20Whisper-2f2f2f)
+![Release](https://img.shields.io/github/v/release/roiscikk/dikte?color=0078d4)
+
 Fast voice dictation for Windows. Runs in the system tray, opens on a single keypress (`AltGr`), transcribes speech, pastes at the active cursor, and hides automatically when you stop speaking.
 
 ## Install
