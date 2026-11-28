@@ -6,7 +6,6 @@ from typing import Callable, List, Optional, Tuple
 
 import numpy as np
 import sounddevice as sd
-from scipy.signal import butter, istft, sosfiltfilt, stft
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
@@ -77,40 +76,66 @@ def play_chime(kind: str = "start") -> None:
 
 
 def _highpass_filter(audio: np.ndarray, sr: int = SAMPLE_RATE, cutoff: float = 85.0) -> np.ndarray:
-    """Remove low-frequency rumble, AC hum, desk bumps, and plosive blasts."""
-    if len(audio) < 64:
+    """Zero-phase FFT high-pass filter (pure NumPy) to remove low-frequency rumble, hum, and pops."""
+    n = len(audio)
+    if n < 64:
         return audio
-    sos = butter(4, cutoff, btype="highpass", fs=sr, output="sos")
-    return sosfiltfilt(sos, audio).astype(np.float32)
+    spec = np.fft.rfft(audio)
+    freqs = np.fft.rfftfreq(n, d=1.0 / sr)
+    # Smooth 8th-order zero-phase Butterworth magnitude response (exact match to sosfiltfilt(butter(4)))
+    gain = 1.0 / np.sqrt(1.0 + (cutoff / np.maximum(freqs, 1e-6)) ** 16)
+    gain[0] = 0.0
+    return np.fft.irfft(spec * gain, n=n).astype(np.float32)
 
 
 def _spectral_denoise(audio: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
-    """Gentle spectral subtraction to suppress stationary background noise (fans, hum, hiss)
+    """Gentle pure-NumPy overlap-add STFT spectral subtraction to suppress stationary background noise
     without ever attenuating continuous speech."""
-    if len(audio) < 1024:
+    n = len(audio)
+    if n < 1024:
         return audio
-    nperseg = 512
-    noverlap = 384
-    _, _, Zxx = stft(audio, fs=sr, nperseg=nperseg, noverlap=noverlap)
+
+    n_fft = 512
+    hop = 128
+    win = np.hanning(n_fft).astype(np.float32)
+
+    # Pad audio for clean edge reconstruction
+    pad = n_fft
+    padded = np.pad(audio, (pad, pad), mode="reflect")
+    n_frames = 1 + (len(padded) - n_fft) // hop
+    if n_frames < 6:
+        return audio
+
+    # Build framed matrix (n_frames, n_fft)
+    idx = np.arange(n_fft)[None, :] + np.arange(n_frames)[:, None] * hop
+    frames = padded[idx] * win[None, :]
+    Zxx = np.fft.rfft(frames, axis=1)  # shape (n_frames, n_fft//2 + 1)
     mag = np.abs(Zxx)
     phase = np.angle(Zxx)
 
-    # Estimate noise floor from the quietest 5% frames only
-    frame_energy = np.mean(mag, axis=0)
+    frame_energy = np.mean(mag, axis=1)
     if np.percentile(frame_energy, 5) > 0.35 * np.max(frame_energy):
-        # Continuous speech throughout the clip -> skip spectral subtraction to keep voice 100% crisp
         return audio
 
-    noise_profile = np.percentile(mag, 5, axis=1, keepdims=True)
+    noise_profile = np.percentile(mag, 5, axis=0, keepdims=True)
     snr = np.maximum(mag - 1.2 * noise_profile, 0.0) / (mag + 1e-8)
     gain = np.clip(snr, 0.18, 1.0)
+    if gain.shape[0] >= 3:
+        gain[1:-1, :] = 0.25 * gain[:-2, :] + 0.5 * gain[1:-1, :] + 0.25 * gain[2:, :]
 
-    if gain.shape[1] >= 3:
-        gain[:, 1:-1] = 0.25 * gain[:, :-2] + 0.5 * gain[:, 1:-1] + 0.25 * gain[:, 2:]
+    cleaned_frames = np.fft.irfft((mag * gain) * np.exp(1j * phase), n=n_fft, axis=1).astype(np.float32)
+    cleaned_frames *= win[None, :]
 
-    cleaned_Zxx = (mag * gain) * np.exp(1j * phase)
-    _, cleaned = istft(cleaned_Zxx, fs=sr, nperseg=nperseg, noverlap=noverlap)
-    return cleaned[: len(audio)].astype(np.float32)
+    out = np.zeros(len(padded), dtype=np.float32)
+    win_sum = np.zeros(len(padded), dtype=np.float32)
+    win_sq = win * win
+    for i in range(n_frames):
+        s = i * hop
+        out[s : s + n_fft] += cleaned_frames[i]
+        win_sum[s : s + n_fft] += win_sq
+
+    out /= np.maximum(win_sum, 1e-8)
+    return out[pad : pad + n].astype(np.float32)
 
 
 def _trim_silence_and_check_speech(

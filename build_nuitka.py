@@ -78,7 +78,7 @@ def _common_flags(ico: Path):
         "--nofollow-import-to=unittest",
         "--nofollow-import-to=tkinter",
         "--nofollow-import-to=matplotlib",
-        "--nofollow-import-to=scipy.tests",
+        "--nofollow-import-to=scipy",
         "--nofollow-import-to=numpy.testing",
         "--nofollow-import-to=keyboard._mouse_tests",
         "--nofollow-import-to=PySide6.QtWebEngineCore",
