@@ -1,117 +1,108 @@
-# 🎙️ Dikte — Windows için Yapay Zeka Destekli Sesli Dikte
+# 🎙️ Dikte — AI-Powered Voice Dictation for Windows
 
-Windows'un yerleşik dikte aracına çok daha hızlı, doğru ve temiz bir alternatif.  
-Arka planda sessizce çalışır; tek tuşa (`AltGr`) bastığınızda ekranın altında odak çalmayan şık bir mikrofon çubuğu açılır, konuşmanızı bitirip sustuğunuzda otomatik olarak metne çevirip imlecin bulunduğu yere yazar ve kaybolur.
+A fast, clean, and distraction-free replacement for Windows' built-in voice typing.  
+Runs silently in the system tray; tap **`AltGr`** to summon a sleek, non-focus-stealing floating microphone bar, speak naturally, and once you pause it automatically transcribes, cleans up filler words, pastes at your cursor, and disappears back into the background.
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows&logoColor=white)
 ![UI](https://img.shields.io/badge/UI-PySide6-41CD52?logo=qt&logoColor=white)
-![Providers](https://img.shields.io/badge/API-Groq%20%7C%20Gemini%20%7C%20OpenRouter%20%7C%20Custom-6366f1)
+![Providers](https://img.shields.io/badge/Providers-Groq%20%7C%20Gemini%20%7C%20OpenRouter%20%7C%20Local%20Whisper-6366f1)
+![Release](https://img.shields.io/github/v/release/roiscikk/dikte?color=5b5ff0)
 
 ---
 
-## ✨ Özellikler
+## ✨ Features
 
-- **🚀 Çoklu Sağlayıcı & Çevrimdışı (Offline) Yedek Modu:**
-  - **Groq** (`whisper-large-v3` & `whisper-large-v3-turbo`) — ultra hızlı ve en yüksek Türkçe doğruluğu
+- **🚀 Multi-Provider & Offline Fallback Support:**
+  - **Groq** (`whisper-large-v3` & `whisper-large-v3-turbo`) — ultra-fast, high-accuracy transcription
   - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-2.5-pro`)
-  - **OpenRouter** (`google/gemini-2.5-flash`, `openai/gpt-4o-mini-audio-preview` vb.)
-  - **Özel (Custom)** — OpenAI `/audio/transcriptions` uyumlu herhangi bir API veya yerel sunucu
-  - **Yerel OpenAI Whisper (Çevrimdışı)** — İnternet kesilirse veya API limiti dolarsa seçtiğiniz yerel OpenAI Whisper modeliyle (`tiny`, `base`, `small`, `medium`, `turbo`, `large-v3`) internetsiz devam eder (Windows'ta `ffmpeg` gerektirmez!).
-- **📖 Kişisel Sözlük / Özel Terimler:** Whisper'ın sık yanlış yazdığı özel isimleri, marka/proje adlarını veya kod terimlerini (`Groq`, `PySide6`, `grok -> Groq` şeklinde) ekleyerek %100 doğru yazılmasını sağlayabilirsiniz.
-- **⚡ Windows Başlangıçta Otomatik Açılma:** Ayarlar'dan tek tıkla bilgisayar açıldığında arka planda sessizce başlamasını aktif edebilirsiniz.
-- **🔑 Çoklu API Anahtarı & Otomatik Yedekleme:** Her sağlayıcı için birden fazla API anahtarı ekleyebilirsiniz. Bir anahtar hız limitine (`429`) takılırsa veya hata verirse otomatik olarak sıradaki anahtara geçer.
-- **🎯 Tek Dokunuş Kısayol (`AltGr`) & Susunca Otomatik Kapanma:**
-  - `AltGr` tuşuna bir kez basıp konuşun; konuşmayı bitirdiğinizde (varsayılan **1.8 sn** sessizlik sonrası) otomatik durur, çevirir, yazar ve gizlenir.
-  - Akıllı `AltGr` algılaması sayesinde `AltGr + Q` (`@`), `AltGr + E` (`€`), `AltGr + 7` (`{`) gibi karakterler bozulmadan çalışmaya devam eder.
-- **🧹 Gürültü, Sessizlik & Dolgu Kelime Temizleyici:**
-  - 85 Hz yüksek geçiren filtre + spektral dip ses azaltma + otomatik ses seviyesi normalizasyonu.
-  - Klasik Whisper sessizlik halüsinasyonlarını (*"Altyazı M.K."*, *"İzlediğiniz için teşekkürler"* vb.) ve `[Müzik]` etiketlerini otomatik ayıklar.
-  - İsteğe bağlı **Akıllı Temizleme** ile *"ııı, eee, şey"* gibi dolgu seslerini ve kekelemeleri temizleyip noktalamayı düzeltir.
-- **🪟 Odak Çalmayan Yüzen Mikrofon Çubuğu:**
-  - Win32 `WS_EX_NOACTIVATE` ile yazmakta olduğunuz pencerenin (Chrome, Word, Discord, WhatsApp, VS Code vb.) odağını bozmaz.
-  - Türkçe karakterleri (`ğ, ü, ş, ı, İ, ö, ç`) eksiksiz yapıştırır.
-  - Çubuk üzerindeki **`⚙` (Ayarlar)** butonundan kısayolları, mikrofonu, sağlayıcıları ve API anahtarlarını anında değiştirebilirsiniz.
+  - **OpenRouter** (`google/gemini-2.5-flash`, `openai/gpt-4o-mini-audio-preview`, etc.)
+  - **Custom (OpenAI-Compatible)** — connect any `/audio/transcriptions` endpoint or local server
+  - **Local OpenAI Whisper (Offline)** — automatic offline fallback when internet drops or API limits hit, or use directly 100% offline with selectable models (`tiny`, `base`, `small`, `medium`, `turbo`, `large-v3`) — **no `ffmpeg` required on Windows**
+- **🔑 Multi-API-Key Failover:** Add multiple API keys per provider. If one key hits a rate limit (`429`) or fails, Dikte automatically rotates to the next key.
+- **🎯 One-Tap `AltGr` Hotkey & Auto-Stop on Silence:**
+  - Tap `AltGr` once and start speaking; after a short pause (default **1.8s**), it stops automatically, transcribes, pastes, and hides.
+  - Smart `AltGr` detection preserves symbol shortcuts (`AltGr + Q` for `@`, `AltGr + E` for `€`, etc.).
+- **🧹 Noise, Silence & Filler Cleanup:**
+  - 85 Hz high-pass filter, spectral background noise suppression, silence trimming, and loudness normalization.
+  - Filters out common Whisper silence hallucinations and acoustic tags (`[Music]`, etc.).
+  - Optional **Smart Cleanup** removes stutters/fillers and fixes punctuation without changing your meaning.
+- **📖 Custom Dictionary / Vocabulary:** Add brand names, technical terms, or exact replacement rules (`grok -> Groq`) so specialized words are always spelled accurately.
+- **🪟 Non-Focus-Stealing Floating Pill:** Uses Win32 `WS_EX_NOACTIVATE` so it never steals focus from Chrome, Word, Discord, WhatsApp, or VS Code, with full Unicode paste support.
+- **⚡ Windows Startup & Auto-Updater:** Optional silent startup with Windows and automatic background updates from GitHub Releases.
 
 ---
 
-## 📦 Kurulum
+## 📦 Installation
 
-### ⚡ Hızlı Kurulum (Tek Tıkla `.exe` — Python Gerektirmez)
-1. [GitHub Releases](https://github.com/roiscikk/dikte/releases/latest) sayfasından **`Dikte.exe`** dosyasını indirin.
-2. Çift tıklayıp çalıştırın — sağ alttan bildirim gelecek ve arka planda hazır bekleyecektir.
-3. Yeni sürüm yayınlandığında **otomatik olarak GitHub'dan indirip kendini günceller!**
+### ⚡ Quick Install (Standalone `.exe` — No Python Required)
+1. Download **`Dikte.exe`** from the [Latest GitHub Release](https://github.com/roiscikk/dikte/releases/latest).
+2. Double-click `Dikte.exe` — it starts silently in the system tray with a notification.
+3. Click **`⚙` Settings** (from the floating bar or tray menu) to add your API key (e.g., [Groq Console](https://console.groq.com/keys)).
+4. Future releases are downloaded and installed automatically from GitHub Releases.
 
-### 🛠️ Kaynak Koddan Çalıştırma (Geliştiriciler için)
+### 🛠️ Run from Source (Developers)
 
-#### 1. Projeyi İndirin
 ```bash
 git clone https://github.com/roiscikk/dikte.git
 cd dikte
-```
-
-#### 2. Sanal Ortam Oluşturun ve Bağımlılıkları Yükleyin
-```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-#### 3. Uygulamayı Başlatın
-- **Sessiz başlatma (önerilen, konsol penceresi açmaz):** `Dikte_Baslat.vbs` dosyasına çift tıklayın.
-- **Konsol ile başlatma:** `Dikte_Baslat.bat` dosyasına çift tıklayın veya `.\.venv\Scripts\python.exe main.py` çalıştırın.
+- **Silent launch (no console window):** Double-click `Dikte_Baslat.vbs`
+- **Console launch:** Double-click `Dikte_Baslat.bat` or run `.\.venv\Scripts\python.exe main.py`
 
-#### 4. Nuitka ile Kendi `.exe` Dosyanızı Derleme
+### 🏗️ Build Standalone `.exe` with Nuitka
+
 ```powershell
 pip install nuitka ordered-set zstandard
 python build_nuitka.py
 ```
-Çıktı `dist/Dikte.exe` olarak oluşturulur. Ayrıca `v*` etiketi (ör. `v1.0.0`) push'landığında GitHub Actions otomatik olarak Nuitka ile `Dikte.exe` derleyip Releases sayfasında yayınlar.
 
-İlk açılışta sağ alttaki sistem tepsisindeki mikrofon ikonuna sağ tıklayıp **Ayarlar ve API Sağlayıcıları** bölümünden API anahtarınızı (ör. [Groq Console](https://console.groq.com/keys)) ekleyin.
+Outputs `dist/Dikte.exe`. Pushing a version tag (`v*`) automatically builds and publishes `Dikte.exe` via GitHub Actions.
 
-> **Güvenlik Notu:** Kişisel API anahtarlarınız yalnızca yerel `config.json` dosyasında saklanır ve `.gitignore` ile GitHub'a yüklenmesi engellenmiştir. Örnek yapılandırma için `config.example.json` dosyasına bakabilirsiniz.
+> **Security Note:** Your personal API keys are stored locally in `config.json`, which is excluded via `.gitignore`. See `config.example.json` for the template structure.
 
 ---
 
-## ⌨️ Kullanım
+## ⌨️ Controls
 
-| Eylem | Kısayol / Kontrol |
+| Action | Shortcut / Control |
 |---|---|
-| Dikteyi Başlat | `AltGr` (tek basış) |
-| Otomatik Bitir & Yazdır | Konuşmayı bitirip ~1.8 sn susun *(veya tekrar `AltGr` basın)* |
-| Kaydı İptal Et | `Esc` veya çubuktaki `×` ikonu |
-| Ayarlar / Kısayol / API | Çubuktaki `⚙` ikonu veya sistem tepsisi sağ tık menüsü |
-| Çubuğu Taşı | Mikrofon çubuğunu sürükleyip bırakın (konumu hatırlanır) |
+| Start Dictation | `AltGr` (single tap, customizable in Settings) |
+| Finish & Paste | Pause speaking for ~1.8s *(or tap `AltGr` again)* |
+| Cancel Recording | `Esc` or click `×` on the bar |
+| Open Settings & History | Click `⚙` on the bar or right-click the system tray icon |
+| Move Bar | Drag anywhere on the floating pill (position is saved) |
 
 ---
 
-## 📁 Proje Yapısı
+## 📁 Project Structure
 
 ```text
 dikte/
-├── main.py               # Ana uygulama, sistem tepsisi ve akış kontrolcüsü
-├── audio_engine.py       # 16kHz kayıt, canlı ses dalgası, DSP gürültü filtresi ve VAD
-├── transcriber.py        # Groq, Google Gemini, OpenRouter ve Custom API istemcisi
-├── hotkey_manager.py     # Win32 RegisterHotKey + akıllı AltGr / GetAsyncKeyState
-├── text_inserter.py      # Win32 SendInput ile güvenli Türkçe Unicode yapıştırma
-├── ui_pill.py            # Odak çalmayan yüzen mikrofon çubuğu (PySide6)
-├── ui_settings.py        # Ayarlar, çoklu sağlayıcı / API anahtarı ve geçmiş arayüzü
-├── config.py             # Yapılandırma yükleyici / kaydedici
-├── config.example.json   # Örnek ayar şablonu (API anahtarsız)
-├── Dikte_Baslat.vbs      # Konsolsuz tek tık başlatıcı
-├── Dikte_Baslat.bat      # Konsollu başlatıcı
-├── requirements.txt      # Python bağımlılıkları
-└── .gitignore            # config.json, .venv ve log koruması
+├── main.py                        # Main application, system tray, and workflow controller
+├── audio_engine.py                # 16kHz audio capture, live waveform, DSP noise filter & VAD
+├── transcriber.py                 # Groq, Gemini, OpenRouter, Custom & Local OpenAI Whisper
+├── hotkey_manager.py              # Win32 RegisterHotKey + smart AltGr / GetAsyncKeyState
+├── text_inserter.py               # Win32 SendInput Unicode text injection
+├── ui_pill.py                     # Non-focus-stealing floating microphone pill (PySide6)
+├── ui_settings.py                 # Settings, multi-provider/key manager, dictionary & history
+├── startup_manager.py             # Windows HKCU Startup registry integration
+├── updater.py                     # GitHub Releases auto-updater
+├── version.py                     # Semantic version & repository metadata
+├── build_nuitka.py                # Standalone Windows .exe builder using Nuitka
+├── config.py                      # Configuration loader / saver
+├── config.example.json            # Example configuration (no API keys)
+├── .github/workflows/release.yml  # Automated Nuitka Windows build & GitHub Release
+├── Dikte_Baslat.vbs               # Silent one-click launcher
+├── Dikte_Baslat.bat               # Console launcher
+└── requirements.txt               # Python dependencies
 ```
 
 ---
 
-## 🛠️ Gereksinimler
+## 📄 License
 
-- Windows 10 / 11
-- Python 3.10+
-- Çalışan bir mikrofon ve internet bağlantısı (Groq, Google Gemini, OpenRouter veya özel sunucu için)
-
-## 📄 Lisans
-
-MIT Lisansı — dilediğiniz gibi kullanabilir, değiştirebilir ve paylaşabilirsiniz.
+MIT License — feel free to use, modify, and share.
