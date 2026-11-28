@@ -58,7 +58,9 @@ try {
     if ($IsSetup) {
         Write-Host "[3/4] Installing silently in the background (no wizard window)..." -ForegroundColor Yellow
         $ArgsList = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /TASKS=startup"
-        $Proc = Start-Process -FilePath $TempFile -ArgumentList $ArgsList -Wait -PassThru
+        # Use .WaitForExit() instead of Start-Process -Wait so PowerShell 7 doesn't hang waiting for Dikte.exe!
+        $Proc = Start-Process -FilePath $TempFile -ArgumentList $ArgsList -PassThru
+        $Proc.WaitForExit()
         if ($Proc.ExitCode -ne 0) {
             throw "Silent installer exited with error code $($Proc.ExitCode)."
         }
