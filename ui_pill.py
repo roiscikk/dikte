@@ -240,14 +240,14 @@ class FloatingDictationPill(QWidget):
 
         m = self._margin
         pill_rect = QRectF(m, m, self._pill_w, self._pill_h)
-        radius = 14.0  # Clean Windows 11 Fluent rounded bar (not overly bubbly)
+        radius = self._pill_h / 2.0  # Smooth modern full-pill shape
 
         # Subtle crisp drop shadow
         for spread, alpha in ((6, 18), (3, 30)):
             sr = pill_rect.adjusted(-spread + 1, -spread + 3, spread - 1, spread + 3)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, alpha))
-            p.drawRoundedRect(sr, radius + 2, radius + 2)
+            p.drawRoundedRect(sr, radius + spread * 0.5, radius + spread * 0.5)
 
         # Native Windows 11 dark neutral surface
         p.setBrush(QColor(31, 31, 31, 246))
@@ -303,13 +303,13 @@ class FloatingDictationPill(QWidget):
 
         if self._state == self.STATE_LISTENING:
             p.setBrush(QColor(220, 56, 62))
-            p.drawRoundedRect(r, 10, 10)
+            p.drawEllipse(r)
             self._draw_mic_glyph(p, cx, cy, QColor(255, 255, 255))
             return
 
         if self._state == self.STATE_TRANSCRIBING:
             p.setBrush(QColor(46, 46, 46))
-            p.drawRoundedRect(r, 10, 10)
+            p.drawEllipse(r)
             pen = QPen(QColor(225, 225, 225), 2.1, Qt.SolidLine, Qt.RoundCap)
             p.setPen(pen)
             p.setBrush(Qt.NoBrush)
@@ -319,7 +319,7 @@ class FloatingDictationPill(QWidget):
             return
 
         p.setBrush(QColor(56, 56, 56) if self._hover_zone == "mic" else QColor(42, 42, 42))
-        p.drawRoundedRect(r, 10, 10)
+        p.drawEllipse(r)
         self._draw_mic_glyph(p, cx, cy, QColor(240, 240, 240))
 
     def _draw_idle_info(self, p: QPainter):
@@ -416,7 +416,7 @@ class FloatingDictationPill(QWidget):
         p.setPen(Qt.NoPen)
         if self._hover_zone == "settings":
             p.setBrush(QColor(58, 58, 58))
-            p.drawRoundedRect(r, 7, 7)
+            p.drawEllipse(r)
         cx, cy = r.center().x(), r.center().y()
         color = QColor(240, 240, 240) if self._hover_zone == "settings" else QColor(160, 160, 160)
 
@@ -437,7 +437,7 @@ class FloatingDictationPill(QWidget):
         p.setPen(Qt.NoPen)
         if hovered:
             p.setBrush(QColor(180, 50, 55, 160) if self._state == self.STATE_LISTENING else QColor(58, 58, 58))
-            p.drawRoundedRect(r, 7, 7)
+            p.drawEllipse(r)
 
         cx, cy = r.center().x(), r.center().y()
         color = QColor(245, 245, 245) if hovered else QColor(155, 155, 155)
