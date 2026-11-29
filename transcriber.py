@@ -107,6 +107,23 @@ def apply_dictionary_replacements(text: str, replacements: List[Tuple[str, str]]
     return out
 
 
+def apply_period_only_punctuation(text: str) -> str:
+    """Keep only plain text and periods ('.'); strip commas, quotes, colons, dashes,
+    parentheses, and convert sentence-ending '?' or '!' into '.'."""
+    if not text:
+        return ""
+    out = text
+    # Convert sentence-ending ? and ! to .
+    out = re.sub(r"[!?]+", ".", out)
+    # Remove quotes, commas, semicolons, colons, dashes, brackets, ellipses
+    out = re.sub(r"[\"'`“”‘’«»„,;:\(\)\[\]\{\}—–\-…]", "", out)
+    # Collapse repeated dots and tidy spacing around periods
+    out = re.sub(r"\.{2,}", ".", out)
+    out = re.sub(r"\s+\.", ".", out)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    return out
+
+
 def _clean_whisper_text(text: str, prompt_terms: Optional[List[str]] = None) -> str:
     if not text:
         return ""
@@ -186,6 +203,7 @@ def _audio_prompt_for_llm(
     smart_cleanup: bool,
     terms: List[str],
     self_correction: bool = True,
+    period_only_punctuation: bool = False,
 ) -> str:
     lang_hint = (
         "Türkçe" if language == "tr" else ("İngilizce" if language == "en" else "konuşulan dilde")
@@ -202,14 +220,21 @@ def _audio_prompt_for_llm(
             "eski kısmı çıkarıp SADECE son kararını yaz."
         )
 
+    punct_note = ""
+    if period_only_punctuation:
+        punct_note = (
+            " Virgül, tırnak işareti, kesme işareti, soru işareti, ünlem, iki nokta veya parantez KULLANMA; "
+            "SADECE cümle sonlarında nokta (.) kullan."
+        )
+
     if smart_cleanup:
         return (
             f"Bu ses kaydını {lang_hint} olarak eksiksiz yazıya dök. "
             "Gereksiz dolgu seslerini (ııı, eee, hım) ve kekelemeleri temizle, noktalama işaretlerini düzelt."
-            f"{corr_note}{dict_note} Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
+            f"{corr_note}{punct_note}{dict_note} Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
         )
     return (
-        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök.{corr_note}{dict_note} "
+        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök.{corr_note}{punct_note}{dict_note} "
         "Konuşma yoksa boş döndür. ASLA yorum veya cevap ekleme; SADECE metni yaz."
     )
 
@@ -380,12 +405,19 @@ class MultiProviderTranscriber:
         language: str = "tr",
         smart_cleanup: bool = True,
         self_correction: bool = True,
+        period_only_punctuation: bool = False,
         custom_dictionary: Optional[List[str]] = None,
         offline_fallback: bool = False,
         offline_whisper_model: str = "small",
         on_status=None,
     ) -> str:
         terms, replacements = parse_dictionary_entries(custom_dictionary)
+
+        def _finalize(raw_out: str) -> str:
+            res = apply_dictionary_replacements(raw_out, replacements)
+            if period_only_punctuation:
+                res = apply_period_only_punctuation(res)
+            return res
 
         # Direct local OpenAI Whisper provider
         if self._provider_id == "local_whisper":
@@ -397,7 +429,7 @@ class MultiProviderTranscriber:
                 terms=terms,
                 on_status=on_status,
             )
-            return apply_dictionary_replacements(text, replacements)
+            return _finalize(text)
 
         keys = self._get_keys()
         online_err: Optional[Exception] = None
@@ -415,10 +447,11 @@ class MultiProviderTranscriber:
                         language=language,
                         smart_cleanup=smart_cleanup,
                         self_correction=self_correction,
+                        period_only_punctuation=period_only_punctuation,
                         terms=terms,
                     )
                     self._key_index = idx
-                    return apply_dictionary_replacements(text, replacements)
+                    return _finalize(text)
                 except Exception as exc:
                     online_err = exc
                     log.warning("Provider %s key #%d failed: %s", self._provider_id, idx + 1, exc)
@@ -437,7 +470,7 @@ class MultiProviderTranscriber:
                 terms=terms,
                 on_status=on_status,
             )
-            return apply_dictionary_replacements(text, replacements)
+            return _finalize(text)
 
         if online_err:
             raise online_err
@@ -450,6 +483,7 @@ class MultiProviderTranscriber:
         language: str,
         smart_cleanup: bool,
         self_correction: bool,
+        period_only_punctuation: bool,
         terms: List[str],
     ) -> str:
         pid = self._provider_id
@@ -457,11 +491,11 @@ class MultiProviderTranscriber:
         base_url = (self._cfg.get("base_url") or "").rstrip("/")
 
         if pid == "groq":
-            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup, self_correction, terms)
+            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup, self_correction, period_only_punctuation, terms)
         if pid == "google":
-            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, terms)
+            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, period_only_punctuation, terms)
         if pid == "openrouter":
-            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, terms)
+            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, period_only_punctuation, terms)
         return self._transcribe_custom(key, wav_bytes, model or "whisper-1", base_url, language, terms)
 
     def _transcribe_groq(
@@ -472,6 +506,7 @@ class MultiProviderTranscriber:
         language: str,
         smart_cleanup: bool,
         self_correction: bool,
+        period_only_punctuation: bool,
         terms: List[str],
     ) -> str:
         client = Groq(api_key=key)
@@ -501,6 +536,7 @@ class MultiProviderTranscriber:
                 terms,
                 smart_cleanup=smart_cleanup,
                 self_correction=self_correction,
+                period_only_punctuation=period_only_punctuation,
             )
         return cleaned
 
@@ -512,6 +548,7 @@ class MultiProviderTranscriber:
         terms: List[str],
         smart_cleanup: bool = True,
         self_correction: bool = True,
+        period_only_punctuation: bool = False,
     ) -> str:
         rules = []
         if smart_cleanup:
@@ -519,7 +556,13 @@ class MultiProviderTranscriber:
                 "- Gereksiz dolgu seslerini ve kekelemeleri kaldır ('ııı', 'eee', 'şey', 'hani' gibi anlamsız tekrarlar, "
                 "yarım kalmış yanlış başlangıçlar ve üst üste tekrarlanan kelimeler)."
             )
-            rules.append("- Noktalama işaretlerini, büyük/küçük harf kullanımını ve imlayı doğal şekilde düzelt.")
+            if period_only_punctuation:
+                rules.append(
+                    "- SADE NOKTALAMA: Virgül, tırnak işareti, kesme işareti, soru işareti, ünlem, iki nokta veya parantez KULLANMA; "
+                    "SADECE cümle sonlarında nokta (.) kullan ve büyük/küçük harfi düzelt."
+                )
+            else:
+                rules.append("- Noktalama işaretlerini, büyük/küçük harf kullanımını ve imlayı doğal şekilde düzelt.")
         if self_correction:
             rules.append(
                 "- FİKİR DEĞİŞTİRME / KENDİNİ DÜZELTME: Konuşmacı cümle içinde kendini düzeltirse "
@@ -568,11 +611,16 @@ class MultiProviderTranscriber:
         language: str,
         smart_cleanup: bool,
         self_correction: bool,
+        period_only_punctuation: bool,
         terms: List[str],
     ) -> str:
         base = base_url or "https://generativelanguage.googleapis.com/v1beta"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms, self_correction=self_correction)
+        prompt = _audio_prompt_for_llm(
+            language, smart_cleanup, terms,
+            self_correction=self_correction,
+            period_only_punctuation=period_only_punctuation,
+        )
         payload = {
             "contents": [
                 {
@@ -605,11 +653,16 @@ class MultiProviderTranscriber:
         language: str,
         smart_cleanup: bool,
         self_correction: bool,
+        period_only_punctuation: bool,
         terms: List[str],
     ) -> str:
         base = base_url or "https://openrouter.ai/api/v1"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms, self_correction=self_correction)
+        prompt = _audio_prompt_for_llm(
+            language, smart_cleanup, terms,
+            self_correction=self_correction,
+            period_only_punctuation=period_only_punctuation,
+        )
         payload = {
             "model": model,
             "temperature": 0.0,

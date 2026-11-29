@@ -103,6 +103,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "noise_reduction": True,
     "smart_cleanup": True,
     "self_correction": True,
+    "period_only_punctuation": False,
     "auto_paste": True,
     "add_trailing_space": True,
     "sound_effects": True,

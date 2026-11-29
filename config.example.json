@@ -66,6 +66,7 @@
   "noise_reduction": true,
   "smart_cleanup": true,
   "self_correction": true,
+  "period_only_punctuation": false,
   "auto_paste": true,
   "add_trailing_space": true,
   "sound_effects": true,

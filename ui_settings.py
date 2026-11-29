@@ -491,6 +491,10 @@ class SettingsDialog(QDialog):
         self.chk_self_corr.setChecked(bool(self._config.get("self_correction", True)))
         c_opt.addWidget(self.chk_self_corr)
 
+        self.chk_period_only = QCheckBox("Sade noktalama modu (virgül, tırnak vb. koyma; sadece nokta kullan)")
+        self.chk_period_only.setChecked(bool(self._config.get("period_only_punctuation", False)))
+        c_opt.addWidget(self.chk_period_only)
+
         self.chk_sounds = QCheckBox("Başlat / durdur ses efekti")
         self.chk_sounds.setChecked(bool(self._config.get("sound_effects", True)))
         c_opt.addWidget(self.chk_sounds)
@@ -987,6 +991,7 @@ class SettingsDialog(QDialog):
         cfg["noise_reduction"] = self.chk_noise.isChecked()
         cfg["smart_cleanup"] = self.chk_smart.isChecked()
         cfg["self_correction"] = self.chk_self_corr.isChecked()
+        cfg["period_only_punctuation"] = self.chk_period_only.isChecked()
         cfg["sound_effects"] = self.chk_sounds.isChecked()
         cfg["auto_hide"] = self.chk_autohide.isChecked()
         cfg["require_text_input"] = self.chk_req_input.isChecked()

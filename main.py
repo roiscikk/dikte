@@ -339,6 +339,7 @@ class DictationController(QObject):
         lang = self.cfg.get("language", "tr")
         smart_clean = bool(self.cfg.get("smart_cleanup", True))
         self_corr = bool(self.cfg.get("self_correction", True))
+        period_only = bool(self.cfg.get("period_only_punctuation", False))
         custom_dict = list(self.cfg.get("custom_dictionary", []))
         offline_fb = bool(self.cfg.get("offline_fallback", True))
         offline_model = str(self.cfg.get("offline_whisper_model", "small"))
@@ -363,6 +364,7 @@ class DictationController(QObject):
                     language=lang,
                     smart_cleanup=smart_clean,
                     self_correction=self_corr,
+                    period_only_punctuation=period_only,
                     custom_dictionary=custom_dict,
                     offline_fallback=offline_fb,
                     offline_whisper_model=offline_model,
