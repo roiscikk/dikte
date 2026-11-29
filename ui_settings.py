@@ -499,6 +499,10 @@ class SettingsDialog(QDialog):
         self.chk_autohide.setChecked(bool(self._config.get("auto_hide", True)))
         c_opt.addWidget(self.chk_autohide)
 
+        self.chk_req_input = QCheckBox("Metin alanı seçili değilse uyar (yazı kutusu seçmeden kaydı başlatma)")
+        self.chk_req_input.setChecked(bool(self._config.get("require_text_input", True)))
+        c_opt.addWidget(self.chk_req_input)
+
         self.chk_space = QCheckBox("Yazdırılan cümlenin sonuna boşluk ekle")
         self.chk_space.setChecked(bool(self._config.get("add_trailing_space", True)))
         c_opt.addWidget(self.chk_space)
@@ -985,6 +989,7 @@ class SettingsDialog(QDialog):
         cfg["self_correction"] = self.chk_self_corr.isChecked()
         cfg["sound_effects"] = self.chk_sounds.isChecked()
         cfg["auto_hide"] = self.chk_autohide.isChecked()
+        cfg["require_text_input"] = self.chk_req_input.isChecked()
         cfg["add_trailing_space"] = self.chk_space.isChecked()
         cfg["custom_dictionary"] = dict_entries
         cfg["offline_fallback"] = self.chk_offline_fallback.isChecked()

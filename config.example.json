@@ -70,6 +70,7 @@
   "add_trailing_space": true,
   "sound_effects": true,
   "auto_hide": true,
+  "require_text_input": true,
   "start_with_windows": false,
   "custom_dictionary": [
     "Groq",

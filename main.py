@@ -18,7 +18,7 @@ from config import (
 )
 from hotkey_manager import GlobalHotkeyManager, format_hotkey_display
 from startup_manager import set_startup_enabled
-from text_inserter import insert_text_at_cursor
+from text_inserter import has_active_text_input, insert_text_at_cursor
 from transcriber import MultiProviderTranscriber
 from ui_pill import FloatingDictationPill
 from ui_settings import SettingsDialog
@@ -249,6 +249,23 @@ class DictationController(QObject):
 
     def start_recording(self):
         if self._settings_open or self.recorder.is_recording or self._busy_transcribing:
+            return
+
+        # Warn if user hasn't clicked inside a text input / editable field yet
+        if self.cfg.get("require_text_input", True) and not has_active_text_input():
+            log.info("Dictation blocked: no active text input focused")
+            if not self.pill.isVisible():
+                self.pill.show()
+            self.pill.raise_()
+            self.pill.set_state(
+                FloatingDictationPill.STATE_ERROR,
+                "Önce metin alanı seçin",
+                auto_reset_ms=2200,
+            )
+            if self.cfg.get("sound_effects", True):
+                play_chime("cancel")
+            if self.cfg.get("auto_hide", True):
+                QTimer.singleShot(2250, self._hide_if_idle)
             return
 
         pid = self.cfg.get("active_provider", "groq")

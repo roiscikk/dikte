@@ -107,6 +107,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "add_trailing_space": True,
     "sound_effects": True,
     "auto_hide": True,
+    "require_text_input": True,
     "start_with_windows": False,
     "auto_update": True,
     "custom_dictionary": [],
