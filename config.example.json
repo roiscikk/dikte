@@ -65,6 +65,7 @@
   "auto_stop_silence": 1.8,
   "noise_reduction": true,
   "smart_cleanup": true,
+  "self_correction": true,
   "auto_paste": true,
   "add_trailing_space": true,
   "sound_effects": true,

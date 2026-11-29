@@ -82,6 +82,7 @@ class DictationController(QObject):
 
     _levels_ready = Signal(list)
     _auto_stop_ready = Signal()
+    _status_update = Signal(str)
     _transcription_done = Signal(str, float)
     _transcription_error = Signal(str)
     _update_ready = Signal(object)
@@ -119,6 +120,7 @@ class DictationController(QObject):
         # Connect worker signals
         self._levels_ready.connect(self.pill.set_levels)
         self._auto_stop_ready.connect(self._on_auto_stop_silence)
+        self._status_update.connect(lambda msg: self.pill.set_state(FloatingDictationPill.STATE_TRANSCRIBING, msg))
         self._transcription_done.connect(self._on_transcription_done)
         self._transcription_error.connect(self._on_transcription_error)
         self._update_ready.connect(self._on_background_update_found)
@@ -319,6 +321,7 @@ class DictationController(QObject):
         noise_red = bool(self.cfg.get("noise_reduction", True))
         lang = self.cfg.get("language", "tr")
         smart_clean = bool(self.cfg.get("smart_cleanup", True))
+        self_corr = bool(self.cfg.get("self_correction", True))
         custom_dict = list(self.cfg.get("custom_dictionary", []))
         offline_fb = bool(self.cfg.get("offline_fallback", True))
         offline_model = str(self.cfg.get("offline_whisper_model", "small"))
@@ -342,9 +345,11 @@ class DictationController(QObject):
                     wav_bytes=wav_bytes,
                     language=lang,
                     smart_cleanup=smart_clean,
+                    self_correction=self_corr,
                     custom_dictionary=custom_dict,
                     offline_fallback=offline_fb,
                     offline_whisper_model=offline_model,
+                    on_status=lambda s: self._status_update.emit(s),
                 )
                 elapsed = time.monotonic() - t0
                 log.info("Transcription result (%.2fs): %r", elapsed, text)

@@ -102,6 +102,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "auto_stop_silence": 1.8,
     "noise_reduction": True,
     "smart_cleanup": True,
+    "self_correction": True,
     "auto_paste": True,
     "add_trailing_space": True,
     "sound_effects": True,

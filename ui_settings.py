@@ -381,6 +381,10 @@ class SettingsDialog(QDialog):
         self.chk_smart.setChecked(bool(self._config.get("smart_cleanup", True)))
         lay_g.addWidget(self.chk_smart)
 
+        self.chk_self_corr = QCheckBox("Fikir değiştirme düzeltmesi ('pardon 4'te', 'onu sil pazartesi olsun' gibi)")
+        self.chk_self_corr.setChecked(bool(self._config.get("self_correction", True)))
+        lay_g.addWidget(self.chk_self_corr)
+
         self.chk_sounds = QCheckBox("Başlat / durdur ses efekti")
         self.chk_sounds.setChecked(bool(self._config.get("sound_effects", True)))
         lay_g.addWidget(self.chk_sounds)
@@ -822,6 +826,7 @@ class SettingsDialog(QDialog):
         cfg["auto_update"] = self.chk_auto_update.isChecked()
         cfg["noise_reduction"] = self.chk_noise.isChecked()
         cfg["smart_cleanup"] = self.chk_smart.isChecked()
+        cfg["self_correction"] = self.chk_self_corr.isChecked()
         cfg["sound_effects"] = self.chk_sounds.isChecked()
         cfg["auto_hide"] = self.chk_autohide.isChecked()
         cfg["add_trailing_space"] = self.chk_space.isChecked()

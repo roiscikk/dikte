@@ -2,6 +2,7 @@ import logging
 import subprocess
 import sys
 import tempfile
+import threading
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,7 @@ import httpx
 from version import APP_VERSION, GITHUB_RELEASES_API, GITHUB_RELEASES_PAGE
 
 log = logging.getLogger("dikte")
+_UPDATE_LOCK = threading.Lock()
 
 
 @dataclass
@@ -146,10 +148,19 @@ def download_and_install_update(
     release: ReleaseInfo,
     on_progress: Optional[Callable[[int], None]] = None,
 ) -> Tuple[bool, str]:
-    """Download and install the latest release.
-    - Installed via Setup -> runs Dikte_Setup_vX.Y.Z.exe /VERYSILENT
-    - Portable exe -> swaps exe cleanly via self-deleting batch script
-    - Python source -> opens GitHub Release page."""
+    """Download and install the latest release (guarded by _UPDATE_LOCK against double-downloads)."""
+    if not _UPDATE_LOCK.acquire(blocking=False):
+        return False, "Güncelleme zaten indiriliyor..."
+    try:
+        return _download_and_install_unlocked(release, on_progress)
+    finally:
+        _UPDATE_LOCK.release()
+
+
+def _download_and_install_unlocked(
+    release: ReleaseInfo,
+    on_progress: Optional[Callable[[int], None]] = None,
+) -> Tuple[bool, str]:
     if not is_compiled_exe():
         try:
             webbrowser.open(release.html_url)

@@ -181,7 +181,12 @@ def _extract_reliable_text(transcription) -> str:
     return " ".join(kept_parts).strip()
 
 
-def _audio_prompt_for_llm(language: str, smart_cleanup: bool, terms: List[str]) -> str:
+def _audio_prompt_for_llm(
+    language: str,
+    smart_cleanup: bool,
+    terms: List[str],
+    self_correction: bool = True,
+) -> str:
     lang_hint = (
         "Türkçe" if language == "tr" else ("İngilizce" if language == "en" else "konuşulan dilde")
     )
@@ -189,14 +194,22 @@ def _audio_prompt_for_llm(language: str, smart_cleanup: bool, terms: List[str]) 
     if terms:
         dict_note = f" Özel terimler (geçerse aynen bu yazımla kullan): {', '.join(terms[:40])}."
 
+    corr_note = ""
+    if self_correction:
+        corr_note = (
+            " Konuşmacı cümle içinde fikir değiştirip kendini düzeltirse "
+            "('pardon 4'te', 'hayır pazartesi olsun', 'vazgeçtim', 'onu sil', 'sorry I mean') "
+            "eski kısmı çıkarıp SADECE son kararını yaz."
+        )
+
     if smart_cleanup:
         return (
             f"Bu ses kaydını {lang_hint} olarak eksiksiz yazıya dök. "
             "Gereksiz dolgu seslerini (ııı, eee, hım) ve kekelemeleri temizle, noktalama işaretlerini düzelt."
-            f"{dict_note} Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
+            f"{corr_note}{dict_note} Konuşma yoksa boş döndür. ASLA yorum, açıklama veya cevap ekleme; SADECE konuşma metnini yaz."
         )
     return (
-        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök.{dict_note} "
+        f"Bu ses kaydını {lang_hint} olarak kelimesi kelimesine yazıya dök.{corr_note}{dict_note} "
         "Konuşma yoksa boş döndür. ASLA yorum veya cevap ekleme; SADECE metni yaz."
     )
 
@@ -225,6 +238,7 @@ def _transcribe_local_openai_whisper(
     model_name: str = "small",
     language: str = "tr",
     terms: Optional[List[str]] = None,
+    on_status=None,
 ) -> str:
     """Run local offline Whisper using fast auto-downloading whisper.cpp engine
     (works inside compiled Dikte.exe with zero PyTorch/ffmpeg), falling back to Python openai-whisper if needed."""
@@ -232,6 +246,12 @@ def _transcribe_local_openai_whisper(
 
     mname = (model_name or "small").strip().lower()
     try:
+        if on_status:
+            if not offline_whisper.is_engine_ready():
+                offline_whisper.ensure_engine(on_progress=lambda lbl, pct: on_status(f"{lbl}... %{pct}"))
+            if not offline_whisper.is_model_ready(mname):
+                offline_whisper.ensure_model(mname, on_progress=lambda lbl, pct: on_status(f"{lbl}... %{pct}"))
+            on_status("Çevriliyor...")
         raw = offline_whisper.transcribe_wav_bytes(
             wav_bytes=wav_bytes,
             model_name=mname,
@@ -359,9 +379,11 @@ class MultiProviderTranscriber:
         wav_bytes: bytes,
         language: str = "tr",
         smart_cleanup: bool = True,
+        self_correction: bool = True,
         custom_dictionary: Optional[List[str]] = None,
         offline_fallback: bool = False,
         offline_whisper_model: str = "small",
+        on_status=None,
     ) -> str:
         terms, replacements = parse_dictionary_entries(custom_dictionary)
 
@@ -373,6 +395,7 @@ class MultiProviderTranscriber:
                 model_name=local_model,
                 language=language,
                 terms=terms,
+                on_status=on_status,
             )
             return apply_dictionary_replacements(text, replacements)
 
@@ -391,6 +414,7 @@ class MultiProviderTranscriber:
                         wav_bytes=wav_bytes,
                         language=language,
                         smart_cleanup=smart_cleanup,
+                        self_correction=self_correction,
                         terms=terms,
                     )
                     self._key_index = idx
@@ -403,14 +427,15 @@ class MultiProviderTranscriber:
         else:
             online_err = RuntimeError("API anahtarı ayarlanmamış!")
 
-        # Automatic Offline Fallback via local OpenAI Whisper
+        # Automatic Offline Fallback via local Whisper
         if offline_fallback:
-            log.info("Online provider failed (%s) -> falling back to local OpenAI Whisper (%s)", online_err, offline_whisper_model)
+            log.info("Online provider failed (%s) -> falling back to local Whisper (%s)", online_err, offline_whisper_model)
             text = _transcribe_local_openai_whisper(
                 wav_bytes=wav_bytes,
                 model_name=offline_whisper_model or "small",
                 language=language,
                 terms=terms,
+                on_status=on_status,
             )
             return apply_dictionary_replacements(text, replacements)
 
@@ -424,6 +449,7 @@ class MultiProviderTranscriber:
         wav_bytes: bytes,
         language: str,
         smart_cleanup: bool,
+        self_correction: bool,
         terms: List[str],
     ) -> str:
         pid = self._provider_id
@@ -431,11 +457,11 @@ class MultiProviderTranscriber:
         base_url = (self._cfg.get("base_url") or "").rstrip("/")
 
         if pid == "groq":
-            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup, terms)
+            return self._transcribe_groq(key, wav_bytes, model or "whisper-large-v3", language, smart_cleanup, self_correction, terms)
         if pid == "google":
-            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup, terms)
+            return self._transcribe_google(key, wav_bytes, model or "gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, terms)
         if pid == "openrouter":
-            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup, terms)
+            return self._transcribe_openrouter(key, wav_bytes, model or "google/gemini-2.5-flash", base_url, language, smart_cleanup, self_correction, terms)
         return self._transcribe_custom(key, wav_bytes, model or "whisper-1", base_url, language, terms)
 
     def _transcribe_groq(
@@ -445,6 +471,7 @@ class MultiProviderTranscriber:
         model: str,
         language: str,
         smart_cleanup: bool,
+        self_correction: bool,
         terms: List[str],
     ) -> str:
         client = Groq(api_key=key)
@@ -465,27 +492,52 @@ class MultiProviderTranscriber:
         if not cleaned:
             return ""
 
-        if smart_cleanup and len(cleaned) >= 4:
+        if (smart_cleanup or self_correction) and len(cleaned) >= 4:
             cleanup_model = self._cfg.get("cleanup_model") or "qwen/qwen3.8-27b"
-            cleaned = self._groq_smart_cleanup(client, cleaned, cleanup_model, terms)
+            cleaned = self._groq_smart_cleanup(
+                client,
+                cleaned,
+                cleanup_model,
+                terms,
+                smart_cleanup=smart_cleanup,
+                self_correction=self_correction,
+            )
         return cleaned
 
-    def _groq_smart_cleanup(self, client: Groq, text: str, model: str, terms: List[str]) -> str:
-        dict_rule = ""
-        if terms:
-            dict_rule = (
-                f"\n6. Aşağıdaki özel terimler/isimler metinde geçiyorsa (veya benzer telaffuz edildiyse) "
-                f"yazımlarını kesinlikle bu şekilde düzelt: {', '.join(terms[:40])}."
+    def _groq_smart_cleanup(
+        self,
+        client: Groq,
+        text: str,
+        model: str,
+        terms: List[str],
+        smart_cleanup: bool = True,
+        self_correction: bool = True,
+    ) -> str:
+        rules = []
+        if smart_cleanup:
+            rules.append(
+                "- Gereksiz dolgu seslerini ve kekelemeleri kaldır ('ııı', 'eee', 'şey', 'hani' gibi anlamsız tekrarlar, "
+                "yarım kalmış yanlış başlangıçlar ve üst üste tekrarlanan kelimeler)."
             )
-        system_prompt = (
-            "Sen bir sesli dikte metin temizleyicisisin. Görevin SADECE verilen konuşma metnini temizlemektir:\n"
-            "1. Gereksiz dolgu seslerini ve kekelemeleri kaldır ('ııı', 'eee', 'şey', 'hani' gibi anlamsız tekrarlar, "
-            "yarım kalmış yanlış başlangıçlar ve üst üste tekrarlanan kelimeler).\n"
-            "2. Noktalama işaretlerini, büyük/küçük harf kullanımını ve imlayı doğal ve akıcı şekilde düzelt.\n"
-            "3. Konuşmacının anlamını, tonunu, dilini ve teknik/özel kelimelerini AYNEN koru.\n"
-            "4. ASLA metne cevap verme, yorum ekleme, açıklama yapma, tırnak içine alma veya çeviri yapma.\n"
-            f"5. SADECE temizlenmiş metni döndür.{dict_rule}"
-        )
+            rules.append("- Noktalama işaretlerini, büyük/küçük harf kullanımını ve imlayı doğal şekilde düzelt.")
+        if self_correction:
+            rules.append(
+                "- FİKİR DEĞİŞTİRME / KENDİNİ DÜZELTME: Konuşmacı cümle içinde kendini düzeltirse "
+                "('pardon', 'hayır', 'yok', 'vazgeçtim', 'onu sil', 'değil ... olsun', 'ay pardon', 'sorry', 'actually', 'I mean') "
+                "vazgeçilen eski bilgiyi tamamen çıkar ve SADECE son kararını doğal tek bir cümle olarak yaz.\n"
+                "  Örnek 1: 'Yarın saat 3'te buluşalım, pardon 4'te' -> 'Yarın saat 4'te buluşalım.'\n"
+                "  Örnek 2: 'Raporu Salı günü gönder, onu sil, pazartesi olsun' -> 'Raporu pazartesi günü gönder.'\n"
+                "  Örnek 3: 'Selam Ahmet, ay pardon Mehmet nasılsın' -> 'Selam Mehmet, nasılsın?'"
+            )
+        if terms:
+            rules.append(
+                f"- Aşağıdaki özel terimler/isimler metinde geçiyorsa yazımlarını aynen böyle kullan: {', '.join(terms[:40])}."
+            )
+        rules.append("- Konuşmacının anlamını, tonunu ve dilini koru. ASLA metne cevap verme, yorum/açıklama ekleme, tırnak içine alma veya çeviri yapma.")
+        rules.append("- SADECE düzeltilmiş final metni döndür.")
+
+        system_prompt = "Sen bir sesli dikte metin düzenleyicisisin. Görevin SADECE verilen konuşma metnini kurallara göre düzenlemektir:\n" + "\n".join(rules)
+
         try:
             resp = client.chat.completions.create(
                 model=model,
@@ -515,11 +567,12 @@ class MultiProviderTranscriber:
         base_url: str,
         language: str,
         smart_cleanup: bool,
+        self_correction: bool,
         terms: List[str],
     ) -> str:
         base = base_url or "https://generativelanguage.googleapis.com/v1beta"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms)
+        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms, self_correction=self_correction)
         payload = {
             "contents": [
                 {
@@ -551,11 +604,12 @@ class MultiProviderTranscriber:
         base_url: str,
         language: str,
         smart_cleanup: bool,
+        self_correction: bool,
         terms: List[str],
     ) -> str:
         base = base_url or "https://openrouter.ai/api/v1"
         b64 = base64.b64encode(wav_bytes).decode("ascii")
-        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms)
+        prompt = _audio_prompt_for_llm(language, smart_cleanup, terms, self_correction=self_correction)
         payload = {
             "model": model,
             "temperature": 0.0,
