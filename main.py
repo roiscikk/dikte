@@ -18,7 +18,7 @@ from config import (
 )
 from hotkey_manager import GlobalHotkeyManager, format_hotkey_display
 from startup_manager import set_startup_enabled
-from text_inserter import has_active_text_input, insert_text_at_cursor
+from text_inserter import get_last_focus_debug, has_active_text_input, insert_text_at_cursor
 from transcriber import MultiProviderTranscriber
 from ui_pill import FloatingDictationPill
 from ui_settings import SettingsDialog
@@ -253,7 +253,7 @@ class DictationController(QObject):
 
         # Warn if user hasn't clicked inside a text input / editable field yet
         if self.cfg.get("require_text_input", True) and not has_active_text_input():
-            log.info("Dictation blocked: no active text input focused")
+            log.info("Dictation blocked: no active text input focused (%s)", get_last_focus_debug())
             if not self.pill.isVisible():
                 self.pill.show()
             self.pill.raise_()
