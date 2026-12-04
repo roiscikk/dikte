@@ -170,36 +170,15 @@ _EDITABLE_ARIA_ROLES = {
     "spinbutton",
 }
 
-# Concrete non-editable UIA ControlTypes (buttons, menus, tabs, links, chrome, etc.).
-# Any container/document/window control (Window 50032, Pane 50033, Document 50030,
-# Custom 50025, Group 50026, Edit 50004, etc.) is allowed so apps like WhatsApp
-# Desktop, Evernote, Notion, WebView2, or custom-rendered editors are never blocked.
-_NON_EDITABLE_CTRL_TYPES = {
-    50000,  # Button
-    50001,  # Calendar
-    50002,  # CheckBox
-    50005,  # Hyperlink
-    50006,  # Image
-    50009,  # Menu
-    50010,  # MenuBar
-    50011,  # MenuItem
-    50012,  # ProgressBar
-    50013,  # RadioButton
-    50014,  # ScrollBar
-    50015,  # Slider
-    50017,  # StatusBar
-    50018,  # Tab
-    50019,  # TabItem
-    50021,  # ToolBar
-    50022,  # ToolTip
-    50027,  # Thumb
-    50031,  # SplitButton
-    50034,  # Header
-    50035,  # HeaderItem
-    50037,  # TitleBar
-    50038,  # Separator
-    50040,  # AppBar
+# Frameworks whose top-level window does not expose inner Edit controls to UIA
+# (e.g. WhatsApp Desktop `windowsclient` returns Window 50032 even when typing).
+_OPAQUE_UIA_CLASSES = {
+    "windowsclient",
 }
+
+# Generic container ControlTypes returned by Chromium/Electron/WebView2 while their
+# lazy UIA accessibility tree is still initializing on the first query.
+_CONTAINER_CTRL_TYPES = {0, 50025, 50026, 50030, 50032, 50033}
 
 # Child ControlTypes that can sit inside a contenteditable / rich-text editor.
 _RICH_TEXT_CHILD_TYPES = {50020, 50025, 50026, 50029, 50030, 50033}
@@ -308,7 +287,7 @@ def _uia_check_elem_or_ancestors(uia_ptr: int, elem_ptr: int, fg_class: str):
         )
         cur_ptr = elem_ptr
         owned_cur = False
-        for _ in range(3):
+        for _ in range(6):
             parent = ctypes.c_void_p()
             hr = get_parent(walker.value, cur_ptr, ctypes.byref(parent))
             if owned_cur:
@@ -320,6 +299,9 @@ def _uia_check_elem_or_ancestors(uia_ptr: int, elem_ptr: int, fg_class: str):
             if p_edit:
                 _release_com(parent.value)
                 return True, p_type, p_role
+            if p_type in (50030, 50032):  # Stop at Document / Window boundary
+                _release_com(parent.value)
+                break
             cur_ptr = parent.value
             owned_cur = True
         if owned_cur:
@@ -332,9 +314,9 @@ def _uia_check_elem_or_ancestors(uia_ptr: int, elem_ptr: int, fg_class: str):
 
 def _uia_has_editable_focus(fg_hwnd: int, fg_class: str) -> Optional[bool]:
     """Query Windows UI Automation focused element via pure ctypes COM.
-    Allows all editable controls and app/document containers (WhatsApp, Evernote,
-    Chrome, Discord, Office, custom editors), blocking only concrete non-text
-    widgets (buttons, menus, tabs, etc.) or explicitly read-only inputs."""
+    Handles Chromium/Electron/WebView2 lazy accessibility tree wake-up with quick retries,
+    and allows opaque UIA frameworks like WhatsApp Desktop (`windowsclient`).
+    Returns True if focused element is editable, False if not, or None if UIA unavailable."""
     global _last_focus_debug
     uia = ctypes.c_void_p()
     should_uninit = False
@@ -354,38 +336,66 @@ def _uia_has_editable_focus(fg_hwnd: int, fg_class: str) -> Optional[bool]:
             return None
 
         get_focused = _vtable_fn(uia.value, 8, ctypes.c_long, ctypes.POINTER(ctypes.c_void_p))
-        elem = ctypes.c_void_p()
-        hr_f = get_focused(uia.value, ctypes.byref(elem))
-        if hr_f != 0 or not elem.value:
-            _last_focus_debug = f"ok fg={fg_class} no_uia_elem"
-            return True
+        elem_from_hwnd = _vtable_fn(
+            uia.value, 6, ctypes.c_long, wintypes.HWND, ctypes.POINTER(ctypes.c_void_p)
+        )
 
-        try:
-            editable, ctrl_type, aria_role = _uia_check_elem_or_ancestors(
-                uia.value, elem.value, fg_class
-            )
-            _, _, _, is_readonly = _uia_inspect_element(elem.value, fg_class)
-        finally:
-            _release_com(elem.value)
+        # Chromium / Electron / WebView2 initialize their UIA tree lazily on the FIRST query.
+        # If attempt 0 returns a concrete non-text control (Button/Link/Tab), exit immediately.
+        retry_delays = (0.0, 0.04, 0.08, 0.12)
+        last_ctrl_type = 0
+        last_role = ""
 
-        if editable:
-            _last_focus_debug = f"ok fg={fg_class} ctrl={ctrl_type} role={aria_role!r}"
-            return True
+        for attempt, delay in enumerate(retry_delays):
+            if delay > 0:
+                time.sleep(delay)
 
-        # Block explicitly read-only Edit (50004) / ComboBox (50003)
-        if ctrl_type in (50003, 50004) and is_readonly is True:
-            _last_focus_debug = f"blocked fg={fg_class} ctrl={ctrl_type} readonly=True"
-            return False
+            if attempt == 1 and fg_hwnd:
+                fg_elem = ctypes.c_void_p()
+                if elem_from_hwnd(uia.value, fg_hwnd, ctypes.byref(fg_elem)) == 0 and fg_elem.value:
+                    _release_com(fg_elem.value)
 
-        # Block concrete non-text UI controls (buttons, tabs, menu items, links, etc.)
-        if ctrl_type in _NON_EDITABLE_CTRL_TYPES and aria_role not in _EDITABLE_ARIA_ROLES:
-            _last_focus_debug = f"blocked fg={fg_class} ctrl={ctrl_type} role={aria_role!r}"
-            return False
+            elem = ctypes.c_void_p()
+            hr_f = get_focused(uia.value, ctypes.byref(elem))
+            if hr_f != 0 or not elem.value:
+                last_ctrl_type = 0
+                last_role = ""
+                continue
 
-        # Allow Window (50032), Document (50030), Pane (50033), Custom (50025), etc.
-        # so apps without full UIA Edit exposure (WhatsApp, Evernote, games, etc.) work.
-        _last_focus_debug = f"ok_container fg={fg_class} ctrl={ctrl_type} role={aria_role!r}"
-        return True
+            try:
+                editable, ctrl_type, aria_role = _uia_check_elem_or_ancestors(
+                    uia.value, elem.value, fg_class
+                )
+            finally:
+                _release_com(elem.value)
+
+            last_ctrl_type = ctrl_type
+            last_role = aria_role
+
+            if editable:
+                _last_focus_debug = (
+                    f"ok fg={fg_class} ctrl={ctrl_type} role={aria_role!r} attempt={attempt}"
+                )
+                return True
+
+            # Opaque UIA apps (e.g. WhatsApp Desktop `windowsclient`) return Window/Pane
+            # even when the chat input is focused.
+            if fg_class in _OPAQUE_UIA_CLASSES and ctrl_type in _CONTAINER_CTRL_TYPES:
+                _last_focus_debug = (
+                    f"ok_opaque fg={fg_class} ctrl={ctrl_type} role={aria_role!r}"
+                )
+                return True
+
+            if ctrl_type not in _CONTAINER_CTRL_TYPES:
+                _last_focus_debug = (
+                    f"blocked fg={fg_class} ctrl={ctrl_type} role={aria_role!r} attempt={attempt}"
+                )
+                return False
+
+        _last_focus_debug = (
+            f"blocked fg={fg_class} ctrl={last_ctrl_type} role={last_role!r} retries={len(retry_delays) - 1}"
+        )
+        return False
     except Exception as exc:
         _last_focus_debug = f"uia_exc fg={fg_class} err={exc}"
         return None
